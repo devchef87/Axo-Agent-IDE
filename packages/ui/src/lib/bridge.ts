@@ -43,6 +43,8 @@ interface AxoBridge {
   notify?(n: { title: string; body: string; target: NotifyTarget }): void;
   onNotificationClick?(cb: (target: NotifyTarget) => void): () => void;
   onServerLost?(cb: (n: { title: string; body: string }) => void): () => void;
+  /** Save a node URL to disk via Electron's download manager (asks where). Optional: older preloads lack it. */
+  download?(url: string): void;
   platform: string;
 }
 

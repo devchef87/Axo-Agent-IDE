@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('axo', {
     },
   },
   notify: (n: unknown) => ipcRenderer.send('axo:notify', n),
+  download: (url: string) => ipcRenderer.send('axo:download', url),
   onServerLost: (cb: (n: unknown) => void) => {
     const h = (_: unknown, n: unknown) => cb(n);
     ipcRenderer.on('axo:server-lost', h);

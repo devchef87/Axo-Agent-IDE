@@ -2,7 +2,7 @@
 // filename search, git status/diff. Every path goes through confine() first.
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { basename, dirname, extname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type {
@@ -315,3 +315,20 @@ function pipe(src: ReturnType<typeof createReadStream>, res: ServerResponse): Pr
   });
 }
 
+
+/** Stream a folder as .tar.gz (folder download). Skips .git and node_modules, which are rebuilt, not shipped. */
+export async function sendArchive(root: string, rel: string, res: ServerResponse): Promise<void> {
+  const full = confine(root, rel);
+  const st = await stat(full).catch(() => null);
+  if (!st?.isDirectory()) throw new HttpError(404, 'folder not found');
+  const name = (full === root ? basename(root) : basename(full)) || 'files';
+  const tar = spawn('tar', ['-czf', '-', '--exclude=.git', '--exclude=node_modules', '-C', dirname(full), basename(full)], { stdio: ['ignore', 'pipe', 'ignore'] });
+  res.writeHead(200, {
+    'Content-Type': 'application/gzip',
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(`${name}.tar.gz`)}`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  tar.stdout.pipe(res);
+  res.on('close', () => tar.kill());
+  await new Promise<void>((r) => tar.on('close', () => r()));
+}

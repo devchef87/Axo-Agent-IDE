@@ -5,6 +5,7 @@ import {
   type EditorTab, type EditorTarget, type Tabs,
 } from '../lib/editor-model.ts';
 import { focusedSel, tryClient, useAxo } from './store.ts';
+import { bridge } from '../lib/bridge.ts';
 
 /** An open text file: what's on disk (`saved`, `mtime`) and what's in the editor (`content`). */
 export interface Buffer {
@@ -163,4 +164,17 @@ export function rawUrl(target: EditorTarget, path: string): string {
   if (target.agent) q.set('agent', target.agent);
   else if (target.team) q.set('team', target.team);
   return `${conn.baseUrl}/api/projects/${target.projectId}/files/raw?${q}`;
+}
+
+/** Download a file (as an attachment) or a folder (as .tar.gz) from the target's node. */
+export function downloadEntry(target: EditorTarget, path: string, dir: boolean): void {
+  const c = tryClient(target.nodeKey);
+  if (!c) return;
+  const q = new URLSearchParams({ path, token: c.conn.token });
+  if (target.agent) q.set('agent', target.agent);
+  else if (target.team) q.set('team', target.team);
+  if (!dir) q.set('download', '1');
+  const url = `${c.conn.baseUrl}/api/projects/${target.projectId}/files/${dir ? 'archive' : 'raw'}?${q}`;
+  if (bridge?.download) bridge.download(url);
+  else { const a = document.createElement('a'); a.href = url; a.download = ''; a.click(); }
 }

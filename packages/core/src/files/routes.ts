@@ -37,6 +37,10 @@ export function registerFileRoutes(r: Router, node: Node): void {
     const root = rootFor(params.id, query);
     return new RawResponse((req, res) => F.sendRaw(root, q(query, 'path'), req, res, query.get('download') === '1'));
   });
+  r.get(`${base}/archive`, ({ params, query }) => {
+    const root = rootFor(params.id, query);
+    return new RawResponse((_req, res) => F.sendArchive(root, q(query, 'path'), res));
+  });
   r.get(`${base}/search`, ({ params, query }) => F.search(rootFor(params.id, query), q(query, 'q'), Number(query.get('limit')) || 50));
   r.get(`${base}/git-status`, ({ params, query }) => F.gitStatus(rootFor(params.id, query)));
   r.get(`${base}/diff`, ({ params, query }) => F.diff(rootFor(params.id, query), query.get('path') || undefined));
