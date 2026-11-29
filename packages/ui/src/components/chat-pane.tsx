@@ -3,8 +3,7 @@ import { ArrowUp, GitFork, Loader2, MoreHorizontal, Paperclip, PanelRight, Power
 import type { Agent } from '@axo/protocol';
 import { feedKey, useAgent, useAxo, useRefreshing, type Selection } from '../stores/store.ts';
 import { Feed } from './feed/feed.tsx';
-import { cn, formatTokens, IconButton, STATUS_LABEL, StatusDot, useDismiss } from './ui.tsx';
-import { formatUsd, totalTokens, useAgentToday } from '../stores/usage.ts';
+import { cn, IconButton, STATUS_LABEL, StatusDot, useDismiss } from './ui.tsx';
 import { uploadAttachments, withAttachments } from '../lib/attachments.ts';
 
 export function ChatPane({ sel, index = 0, focused = true, multi = false }: { sel: Selection; index?: number; focused?: boolean; multi?: boolean }) {
@@ -96,32 +95,10 @@ function Header({ agent, sel, subtitle, index, focused, multi }: { agent: Agent;
   );
 }
 
-/** Context, session and today's usage, as compact readouts in the pane header. */
-function Readouts({ agent, nodeKey }: { agent: Agent; nodeKey: string }) {
-  const today = useAgentToday(nodeKey, agent.id);
-  const pct = agent.contextWindow ? Math.min(100, Math.round((agent.contextTokens / agent.contextWindow) * 100)) : 0;
-  const tone = pct >= 80 ? 'text-danger' : pct >= 60 ? 'text-warning' : 'text-secondary';
-  const cacheHit = today && today.input + today.cacheRead + today.cacheCreation > 0
-    ? Math.round((today.cacheRead / (today.input + today.cacheRead + today.cacheCreation)) * 100) : null;
-  return (
-    <div className="flex min-w-0 items-center gap-4 overflow-hidden font-mono text-2xs text-faint" aria-label="Usage">
-      <span className="flex shrink-0 items-center gap-1.5"
-        title={`Context: ${agent.contextTokens.toLocaleString()} of ${agent.contextWindow.toLocaleString()} tokens${agent.compactions ? ` · ${agent.compactions} compaction${agent.compactions === 1 ? '' : 's'}` : ''}`}>
-        CTX
-        <span className="relative h-[3px] w-12 bg-control" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Context used">
-          <span className={cn('absolute inset-y-0 left-0', pct >= 80 ? 'bg-danger' : pct >= 60 ? 'bg-warning' : 'bg-secondary')} style={{ width: `${pct}%` }} />
-        </span>
-        <span className={tone}>{pct}%</span>
-      </span>
-      <span className="hidden shrink-0 @lg:inline" title="Tokens processed in the current session">SES <span className="text-secondary">{formatTokens(agent.sessionTokens)}</span></span>
-      <span className="hidden shrink-0 @md:inline" title={today
-        ? `Today: ${today.turns} turn${today.turns === 1 ? '' : 's'} · ${formatTokens(totalTokens(today))} tokens · in ${today.input.toLocaleString()} · out ${today.output.toLocaleString()} · cache read ${today.cacheRead.toLocaleString()} · cache write ${today.cacheCreation.toLocaleString()}${cacheHit !== null ? ` · cache hit ${cacheHit}%` : ''}`
-        : 'No turns today'}>
-        TODAY <span className="text-secondary">{formatUsd(today?.costUsd ?? 0)}</span>
-      </span>
-      <span className="hidden shrink-0 @2xl:inline">{agent.model}</span>
-    </div>
-  );
+/** The model, quietly, in the pane header. (No context or cost readouts: Claude Code manages its own
+ *  context, and on a subscription there's no per-token cost to watch.) */
+function Readouts({ agent }: { agent: Agent; nodeKey: string }) {
+  return <span className="hidden shrink-0 font-mono text-2xs text-faint @2xl:inline">{agent.model}</span>;
 }
 
 function MenuItem({ icon: Icon, children, onClick, danger, disabled }: { icon: typeof Power; children: string; onClick: () => void; danger?: boolean; disabled?: boolean }) {

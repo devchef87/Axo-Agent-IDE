@@ -11,7 +11,7 @@ import { CommandPalette } from './components/palette.tsx';
 import { focusPaneComposer, focusSidebar, modalOpen, openNewAgent, openQuickOpen, toggleDrawer, toggleView } from './lib/actions.ts';
 import { AddProjectDialog, ForkDialog, NewAgentDialog, NewTeamDialog, RefreshDialog } from './components/dialogs.tsx';
 import { ProjectContextDialog } from './components/project-context.tsx';
-import { cn, ConnDot, formatTokens } from './components/ui.tsx';
+import { cn, ConnDot } from './components/ui.tsx';
 import { useTheme, type ThemePref } from './lib/theme.ts';
 import { ServersPanel } from './components/servers/servers-panel.tsx';
 import { startNotifications } from './lib/notifications.ts';
@@ -19,7 +19,6 @@ import { TerminalPanel } from './components/terminal/terminal-panel.tsx';
 import { startTerminalSync, useTerminals } from './stores/terminals.ts';
 import { WatchesView } from './components/watches/watches-view.tsx';
 import { useActiveWatchCount, useWatchSync } from './stores/watches.ts';
-import { formatUsd, totalTokens, useNodeToday, useUsage, useUsageSync } from './stores/usage.ts';
 
 export function App() {
   const init = useAxo((s) => s.init);
@@ -30,7 +29,6 @@ export function App() {
   useEffect(() => startTerminalSync(), []);
   useGlobalShortcuts();
   useWatchSync();
-  useUsageSync();
 
   return (
     <div className="flex h-full flex-col">
@@ -192,11 +190,9 @@ function ThemeToggle() {
 
 function NodeStatus({ nodeKey }: { nodeKey: string }) {
   const node = useAxo((s) => s.nodes[nodeKey]);
-  const today = useNodeToday(nodeKey);
   return (
     <span className="flex shrink-0 items-center gap-1.5"
-      title={[node.error ?? node.status, node.version ? `v${node.version}` : null,
-        today ? `today: ${formatTokens(totalTokens(today))} tokens, ${formatUsd(today.costUsd)}, ${today.turns} turns` : null].filter(Boolean).join(' · ')}>
+      title={[node.error ?? node.status, node.version ? `v${node.version}` : null].filter(Boolean).join(' · ')}>
       <ConnDot status={node.status} tone="soft" /> <span className="text-[9.5px] text-dim">{node.name}</span>
     </span>
   );
@@ -218,9 +214,6 @@ function StatusBar() {
   const order = useAxo((s) => s.nodeOrder);
   const all = order.flatMap((k) => nodes[k].agents);
   const working = all.filter((a) => a.status === 'working' || a.status === 'starting').length;
-  const byNode = useUsage((s) => s.byNode);
-  const todayTok = order.reduce((n, k) => n + totalTokens(byNode[k]?.total), 0);
-  const todayCost = order.reduce((n, k) => n + (byNode[k]?.total.costUsd ?? 0), 0);
   const setView = useAxo((s) => s.setView);
   const activeWatches = useActiveWatchCount();
   const seg = 'flex h-full items-center gap-1.5 border-l border-border-subtle px-3';
@@ -239,9 +232,6 @@ function StatusBar() {
             <Eye size={10} /> <span className="text-secondary">{activeWatches}</span> watch{activeWatches === 1 ? '' : 'es'}
           </button>
         )}
-        <span className={seg} title={`Today across ${order.length === 1 ? 'this node' : 'all nodes'}`}>
-          today <span className="text-secondary">{formatTokens(todayTok)}</span> tok <span className="text-secondary">{formatUsd(todayCost)}</span>
-        </span>
         <TerminalToggle className={seg} />
         <span className={cn(seg, 'pr-2')}><ThemeToggle /></span>
       </div>

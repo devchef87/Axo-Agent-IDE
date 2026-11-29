@@ -215,7 +215,6 @@ function TurnFooter({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
   return (
     <div className="mb-4 mt-1.5 flex items-center gap-2 font-mono text-2xs text-faint">
       <span>{formatDuration(item.durationMs)}</span>
-      {item.costUsd > 0 && <span>· ${item.costUsd.toFixed(2)}</span>}
       {item.interrupted && <span className="text-warning">· interrupted</span>}
       {item.isError && <span className="text-danger">· ended with error</span>}
     </div>
