@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import {
-  ChevronDown, ChevronRight, Copy, File, FileDiff, FilePlus, FolderPlus, Folder, FolderOpen, GitBranch, ListTree, Pencil, RefreshCw, Trash2,
+  ChevronDown, ChevronRight, Copy, Download, File, FileDiff, FilePlus, FolderPlus, Folder, FolderOpen, GitBranch, ListTree, Pencil, RefreshCw, Trash2, Upload,
 } from 'lucide-react';
 import type { FileEntry, FileTree as TreeRes, GitFileStatus, GitStatusRes, UploadRes } from '@axo/protocol';
 import { basename, dirname, targetKey, type EditorTarget } from '../../lib/editor-model.ts';
-import { fileQuery, useEditor } from '../../stores/editor.ts';
+import { downloadEntry, fileQuery, useEditor } from '../../stores/editor.ts';
 import { useAxo } from '../../stores/store.ts';
 import { cn, ContextMenu, IconButton, useDismiss } from '../ui.tsx';
 
@@ -35,6 +35,9 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
   const [menu, setMenu] = useState<Menu | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dropDir, setDropDir] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const pickDir = useRef('');
+  const pickUpload = (dir: string) => { pickDir.current = dir; picker.current?.click(); };
 
   const api = useCallback(() => client(target.nodeKey), [client, target.nodeKey]);
   const base = `/projects/${target.projectId}/files`;
@@ -192,8 +195,14 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropDir(null); }}
       onDrop={onDrop('')}
     >
+      <input ref={picker} type="file" multiple hidden onChange={(e) => {
+        const files = e.currentTarget.files;
+        if (files?.length) void upload(pickDir.current, files);
+        e.currentTarget.value = ''; // picking the same file again still fires
+      }} />
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border-subtle pl-3 pr-1.5">
         <span className="label min-w-0 flex-1 truncate" title={label}>Files</span>
+        <IconButton title="Upload files (or drag them from Finder onto a folder)" onClick={() => pickUpload('')}><Upload size={13} /></IconButton>
         <IconButton title="New file" onClick={() => setPending({ kind: 'file', parent: '' })}><FilePlus size={13} /></IconButton>
         <IconButton title="New folder" onClick={() => setPending({ kind: 'dir', parent: '' })}><FolderPlus size={13} /></IconButton>
         <IconButton title="Refresh" onClick={bump}><RefreshCw size={12} /></IconButton>
@@ -228,9 +237,14 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
           ...(!menu.entry || menu.entry.dir ? [
             { icon: FilePlus, label: 'New file', run: () => { const p = menu.entry?.path ?? ''; if (p) expand(p); setPending({ kind: 'file', parent: p }); } },
             { icon: FolderPlus, label: 'New folder', run: () => { const p = menu.entry?.path ?? ''; if (p) expand(p); setPending({ kind: 'dir', parent: p }); } },
+            { icon: Upload, label: 'Upload files…', run: () => pickUpload(menu.entry?.path ?? '') },
+            { icon: Download, label: menu.entry ? 'Download folder (.tar.gz)' : 'Download all (.tar.gz)', run: () => downloadEntry(target, menu.entry?.path ?? '', true) },
           ] : []),
           ...(menu.entry && !menu.entry.dir && status.files.has(menu.entry.path) && status.files.get(menu.entry.path) !== '?'
             ? [{ icon: FileDiff, label: 'Show changes', run: () => open({ kind: 'diff', path: menu.entry!.path }) }] : []),
+          ...(menu.entry && !menu.entry.dir ? [
+            { icon: Download, label: 'Download', run: () => downloadEntry(target, menu.entry!.path, false) },
+          ] : []),
           ...(menu.entry ? [
             { icon: Pencil, label: 'Rename', run: () => setPending({ kind: 'rename', path: menu.entry!.path }) },
             { icon: Copy, label: 'Copy path', run: () => void navigator.clipboard?.writeText(menu.entry!.path) },

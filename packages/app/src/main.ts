@@ -157,6 +157,12 @@ ipcMain.on('axo:set-theme', (_e, t: Partial<WindowTheme>) => {
   windowTheme = next;
   try { writeFileSync(THEME_FILE, JSON.stringify(windowTheme)); } catch { /* non-fatal */ }
 });
+// Editor downloads (files, folder archives) from a node. Only node URLs: the local node or a tunnel on 127.0.0.1.
+// Electron's download manager streams to disk and asks where to save.
+ipcMain.on('axo:download', (e, url: unknown) => {
+  if (typeof url === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/api\/projects\//.test(url)) e.sender.downloadURL(url);
+});
+
 ipcMain.handle('axo:pick-folder', async () => {
   const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];

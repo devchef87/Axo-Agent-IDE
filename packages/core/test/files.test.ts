@@ -115,6 +115,28 @@ describe('files api', () => {
     assert.equal((await call(`${f}?path=`, { method: 'DELETE' })).status, 400, 'never delete the root');
   });
 
+  it('downloads: files as attachments, folders as .tar.gz without .git/node_modules', async () => {
+    const f = await setup();
+    mkdirSync(join(t.project, '.git'), { recursive: true });
+    writeFileSync(join(t.project, '.git', 'HEAD'), 'ref\n');
+    const tok = t.node.cfg.token;
+    const file = await fetch(`${base()}${f}/raw?path=README.md&download=1&token=${tok}`);
+    assert.match(file.headers.get('content-disposition') ?? '', /^attachment; filename\*=UTF-8''README\.md$/);
+    for (const [path, want] of [['src', 'src.tar.gz'], ['', null]] as const) {
+      const r = await fetch(`${base()}${f}/archive?path=${path}&token=${tok}`);
+      assert.equal(r.status, 200, path);
+      if (want) assert.match(r.headers.get('content-disposition') ?? '', new RegExp(want.replace('.', '\\.')));
+      const tgz = join(mkdtempSync(join(tmpdir(), 'axo-arch-')), 'a.tgz');
+      writeFileSync(tgz, Buffer.from(await r.arrayBuffer()));
+      const list = execFileSync('tar', ['-tzf', tgz], { encoding: 'utf8' });
+      assert.match(list, /main\.ts/, path);
+      assert.doesNotMatch(list, /node_modules|\.git\//, path);
+    }
+    assert.equal((await fetch(`${base()}${f}/archive?path=../..&token=${tok}`)).status, 400);
+    assert.equal((await fetch(`${base()}${f}/archive?path=README.md&token=${tok}`)).status, 404);
+    assert.equal((await fetch(`${base()}${f}/archive?path=src`)).status, 401);
+  });
+
   it('streams raw files with Range support and token-in-query auth', async () => {
     const f = await setup();
     writeFileSync(join(t.project, 'clip.mp4'), Buffer.from('0123456789'));
