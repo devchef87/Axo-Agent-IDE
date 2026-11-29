@@ -1,34 +1,25 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Info, OctagonAlert } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Info, OctagonAlert } from 'lucide-react';
 import type { Agent, FeedItem } from '@axo/protocol';
 import type { FeedState } from '../../stores/store.ts';
-import { ToolGroup, useTick } from './tool-group.tsx';
+import { useTick } from './tool-group.tsx';
+import { currentActivity, isChatItem } from '../../lib/activity.ts';
 import { cn, formatDuration, REFRESH_REASON } from '../ui.tsx';
 import { Collapsible } from './collapsible.tsx';
 import { FeedContext, useFeedContext } from './feed-context.ts';
 import { formatAgo } from '../../lib/agent-form.ts';
 import { splitSections } from '../../lib/sections.ts';
 
-type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 type Block =
   | { type: 'item'; item: FeedItem }
-  | { type: 'tools'; id: string; items: ToolItem[] }
-  | { type: 'draft'; id: string; text: string; thinking: boolean };
+  | { type: 'draft'; id: string; text: string };
 
+/** Replies and messages only. Tool calls and reasoning never become lines; the live status line covers them. */
 function toBlocks(items: FeedItem[], drafts: Record<string, string>): Block[] {
-  const out: Block[] = [];
-  for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind === 'tool') {
-      if (last?.type === 'tools') last.items.push(item);
-      else out.push({ type: 'tools', id: `g-${item.id}`, items: [item] });
-    } else {
-      out.push({ type: 'item', item });
-    }
-  }
-  for (const [id, text] of Object.entries(drafts)) out.push({ type: 'draft', id, text, thinking: id.startsWith('th-') });
+  const out: Block[] = items.filter(isChatItem).map((item) => ({ type: 'item' as const, item }));
+  for (const [id, text] of Object.entries(drafts)) if (!id.startsWith('th-')) out.push({ type: 'draft', id, text });
   return out;
 }
 
@@ -64,24 +55,20 @@ export function Feed({ feed, agent, nodeKey, onLoadOlder }: { feed: FeedState; a
             Send the first instruction below.
           </div>
         )}
-        {blocks.map((b, i) => <BlockView key={b.type === 'item' ? b.item.id : b.id} block={b} live={working && i >= blocks.length - 2} latest={i === lastText} />)}
-        {working && <Working agent={agent} lastBlock={blocks.at(-1)} />}
+        {blocks.map((b, i) => <BlockView key={b.type === 'item' ? b.item.id : b.id} block={b} latest={i === lastText} />)}
+        {working && blocks.at(-1)?.type !== 'draft' && <Working agent={agent} feed={feed} />}
       </div>
     </div>
     </FeedContext.Provider>
   );
 }
 
-const BlockView = memo(function BlockView({ block, live, latest }: { block: Block; live: boolean; latest: boolean }) {
-  if (block.type === 'tools') return <ToolGroup items={block.items} live={live} />;
-  if (block.type === 'draft') return block.thinking
-    ? <Thinking text={block.text} live />
-    : <AgentMessage><div className="md text-[13px]"><Sections text={block.text} /></div></AgentMessage>;
+const BlockView = memo(function BlockView({ block, latest }: { block: Block; latest: boolean }) {
+  if (block.type === 'draft') return <AgentMessage><div className="md text-[13px]"><Sections text={block.text} /></div></AgentMessage>;
   const item = block.item;
   switch (item.kind) {
     case 'user': return <UserMessage item={item} />;
     case 'text': return <AgentMessage ts={item.ts}><FoldedProse text={item.text} startOpen={latest} /></AgentMessage>;
-    case 'thinking': return <Thinking text={item.text} live={false} />;
     case 'system': return <SystemLine item={item} />;
     case 'turn': return <TurnFooter item={item} />;
     case 'rotation': return <RotationDivider item={item} />;
@@ -150,39 +137,6 @@ function FoldedProse({ text, startOpen }: { text: string; startOpen: boolean }) 
           {open ? <><ChevronUp size={11} /> Show less</> : <><ChevronDown size={11} /> Show more</>}
         </button>
       )}
-    </div>
-  );
-}
-
-/**
- * The agent's reasoning. While it streams: a live "Thinking" line with the latest few lines of
- * thought, so a long think isn't a silent wait. Once done: a quiet, folded "Thought" row that opens
- * to the full text. Always dimmer and smaller than replies, and outside the reply rule.
- */
-function Thinking({ text, live }: { text: string; live: boolean }) {
-  const [open, setOpen] = useState(false);
-  const words = text.trim().split(/\s+/).length;
-  if (live) {
-    const tail = text.trim().split('\n').filter(Boolean).slice(-4).join('\n');
-    return (
-      <div className="my-2 max-w-[760px] text-[12px] text-dim">
-        <div className="mb-1 flex items-center gap-2">
-          <span className="flex gap-1">
-            {[0, 1, 2].map((i) => <span key={i} className="h-1 w-1 rounded-full bg-working animate-pulse-dot" style={{ animationDelay: `${i * 0.2}s` }} />)}
-          </span>
-          Thinking
-        </div>
-        <div className="line-clamp-4 whitespace-pre-wrap border-l border-border pl-4 italic leading-relaxed">{tail}</div>
-      </div>
-    );
-  }
-  return (
-    <div className="my-1.5 max-w-[760px] text-[12px] text-dim">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1.5 rounded px-1 -mx-1 hover:bg-hover hover:text-faint cursor-pointer">
-        {open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-        Thought <span className="text-dim/70">· {words} words</span>
-      </button>
-      {open && <div className="mt-1 whitespace-pre-wrap border-l border-border pl-4 italic leading-relaxed">{text.trim()}</div>}
     </div>
   );
 }
@@ -268,21 +222,23 @@ function TurnFooter({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
   );
 }
 
-function Working({ agent, lastBlock }: { agent: Agent; lastBlock: Block | undefined }) {
+/** The one live line while an agent works: what it's doing right now, and for how long. */
+function Working({ agent, feed }: { agent: Agent; feed: FeedState }) {
   useTick(true);
+  const { label, detail } = currentActivity(feed.items, feed.drafts, agent.status === 'starting');
   const elapsed = Date.now() - agent.lastActiveAt;
-  if (lastBlock?.type === 'draft') return null;
-  const toolsRunning = lastBlock?.type === 'tools' && lastBlock.items.some((t) => t.status === 'running');
-  if (toolsRunning) return null;
   return (
-    <div className="my-2 flex items-center gap-2 text-xs text-faint">
-      <span className="flex gap-1">
+    <div className="my-3 flex h-6 max-w-[760px] items-center gap-2 text-xs text-faint" role="status" aria-live="polite">
+      <span className="flex shrink-0 gap-1">
         {[0, 1, 2].map((i) => (
           <span key={i} className="h-1 w-1 rounded-full bg-working animate-pulse-dot" style={{ animationDelay: `${i * 0.2}s` }} />
         ))}
       </span>
-      {agent.status === 'starting' ? 'Starting…' : 'Thinking…'}
-      {elapsed > 3000 && <span className="text-faint">{formatDuration(Math.round(elapsed / 1000) * 1000)}</span>}
+      <span key={label + detail} className="animate-fade-in flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-muted">{label}…</span>
+        {detail && <span className="truncate font-mono text-2xs">{detail}</span>}
+      </span>
+      {elapsed > 3000 && <span className="ml-auto shrink-0 font-mono text-2xs">{formatDuration(Math.round(elapsed / 1000) * 1000)}</span>}
     </div>
   );
 }
