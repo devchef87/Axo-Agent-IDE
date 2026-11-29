@@ -4,25 +4,43 @@ import type { Preview } from './store.ts';
 // Pure helpers for the chat: grouping, folding, previews. Mirrors packages/ui (feed.tsx, lib/collapse.ts).
 
 export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
-export type Block =
-  | { type: 'item'; id: string; item: FeedItem }
-  | { type: 'tools'; id: string; items: ToolItem[] }
-  | { type: 'draft'; id: string; text: string };
+export type ChatRow =
+  | { type: 'item'; id: string; item: FeedItem; continued: boolean }
+  | { type: 'draft'; id: string; text: string; continued: boolean };
 
-/** Consecutive tool calls collapse into one block; streamed drafts go last. */
-export function toBlocks(items: FeedItem[], drafts: Record<string, string>): Block[] {
-  const out: Block[] = [];
+/**
+ * The phone's chat is messages only: tool calls and turn stats (time, cost) are dropped, except a turn that was
+ * stopped or failed. Replies back to back share one header (`continued`). A streamed draft keeps its item's id,
+ * so the same row stays mounted when the final text lands instead of being swapped out.
+ */
+export function toChat(items: FeedItem[], drafts: Record<string, string>): ChatRow[] {
+  const out: ChatRow[] = [];
+  const isReply = (r: ChatRow | undefined) => r?.type === 'draft' || (r?.type === 'item' && r.item.kind === 'text');
+  const push = (r: ChatRow) => { r.continued = isReply(r) && isReply(out.at(-1)); out.push(r); };
+  const ids = new Set<string>();
   for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind === 'tool') {
-      if (last?.type === 'tools') last.items.push(item);
-      else out.push({ type: 'tools', id: `g-${item.id}`, items: [item] });
-    } else {
-      out.push({ type: 'item', id: item.id, item });
-    }
+    ids.add(item.id);
+    if (item.kind === 'tool') continue;
+    if (item.kind === 'turn' && !item.interrupted && !item.isError) continue;
+    push({ type: 'item', id: item.id, item, continued: false });
   }
-  for (const [id, text] of Object.entries(drafts)) out.push({ type: 'draft', id: `d-${id}`, text });
+  for (const [id, text] of Object.entries(drafts)) if (!ids.has(id)) push({ type: 'draft', id, text, continued: false });
   return out;
+}
+
+/** What the agent is doing right now, in words, from the tool it's running. */
+export function activityOf(tool: string | undefined): string {
+  switch (tool) {
+    case undefined: return 'Thinking';
+    case 'Bash': return 'Running a command';
+    case 'Read': return 'Reading files';
+    case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return 'Editing files';
+    case 'Glob': case 'Grep': return 'Searching';
+    case 'WebFetch': case 'WebSearch': return 'Browsing the web';
+    case 'Task': case 'Agent': return 'Delegating';
+    case 'TodoWrite': return 'Planning';
+    default: return 'Working';
+  }
 }
 
 export interface Folded { head: string; hiddenLines: number; totalLines: number }
@@ -51,12 +69,6 @@ export function previewOf(item: FeedItem): Preview | null {
   if (!text) return null;
   return { text, ts: item.ts, author: item.kind === 'user' ? item.author : undefined };
 }
-
-const VERB: Record<string, string> = {
-  Bash: 'Ran', Read: 'Read', Write: 'Wrote', Edit: 'Edited', MultiEdit: 'Edited', Glob: 'Searched', Grep: 'Searched',
-  WebFetch: 'Fetched', WebSearch: 'Searched web', TodoWrite: 'Updated todos', Task: 'Delegated', Agent: 'Delegated',
-};
-export const verbOf = (tool: string) => VERB[tool] ?? tool;
 
 export function formatDuration(ms: number): string {
   const s = Math.round(ms / 1000);

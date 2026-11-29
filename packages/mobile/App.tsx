@@ -115,7 +115,7 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
               <Feed
                 feed={feed ?? { items: [], drafts: {}, hasMore: false, loaded: false, loadingOlder: false }}
                 agent={agent}
-                nodeKey={selected.nodeKey}
+                key={feedKey(selected.nodeKey, selected.agentId)}
                 bottomInset={composerH + Math.max(0, kbHeight - insets.bottom)}
                 onLoadOlder={() => void useAxo.getState().loadFeed(selected.nodeKey, selected.agentId, true)}
               />
