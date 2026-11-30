@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { lazy, Suspense } from 'react';
 import { Eye, Monitor, SquareTerminal, Moon, Search, Sun } from 'lucide-react';
 import { focusedSel, useAxo } from './stores/store.ts';
@@ -11,8 +11,8 @@ import { CommandPalette } from './components/palette.tsx';
 import { focusPaneComposer, focusSidebar, modalOpen, openNewAgent, openQuickOpen, toggleDrawer, toggleView } from './lib/actions.ts';
 import { AddProjectDialog, ForkDialog, NewAgentDialog, NewTeamDialog, RefreshDialog } from './components/dialogs.tsx';
 import { ProjectContextDialog } from './components/project-context.tsx';
-import { cn, ConnDot } from './components/ui.tsx';
-import { useTheme, type ThemePref } from './lib/theme.ts';
+import { cn, ConnDot, useDismiss } from './components/ui.tsx';
+import { ACCENTS, useTheme, type ThemePref } from './lib/theme.ts';
 import { ServersPanel } from './components/servers/servers-panel.tsx';
 import { startNotifications } from './lib/notifications.ts';
 import { TerminalPanel } from './components/terminal/terminal-panel.tsx';
@@ -188,6 +188,36 @@ function ThemeToggle() {
   );
 }
 
+/** Accent colour: a dot showing the current one; click for the swatches. */
+function AccentPicker() {
+  const accent = useTheme((s) => s.accent);
+  const setAccent = useTheme((s) => s.setAccent);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, open, () => setOpen(false));
+  const current = ACCENTS.find((a) => a.id === accent) ?? ACCENTS[0];
+  return (
+    <div ref={ref} className="relative flex items-center">
+      <button title={`Accent colour: ${current.label}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex h-4 w-5 items-center justify-center rounded hover:bg-hover cursor-pointer">
+        <span className="h-2.5 w-2.5 rounded-full ring-1 ring-border-strong" style={{ background: 'var(--accent)' }} />
+      </button>
+      {open && (
+        <div role="radiogroup" aria-label="Accent colour"
+          className="absolute bottom-6 right-0 z-50 flex gap-1.5 rounded-[6px] border border-border bg-elevated p-2 shadow-[var(--shadow)]">
+          {ACCENTS.map((a) => (
+            <button key={a.id} role="radio" aria-checked={accent === a.id} title={a.label}
+              onClick={() => { setAccent(a.id); setOpen(false); }}
+              className={cn('h-5 w-5 rounded-full cursor-pointer ring-offset-2 ring-offset-[var(--elevated)] transition-transform hover:scale-110',
+                accent === a.id ? 'ring-2 ring-[var(--text-primary)]' : 'ring-1 ring-border')}
+              style={{ background: a.swatch }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function NodeStatus({ nodeKey }: { nodeKey: string }) {
   const node = useAxo((s) => s.nodes[nodeKey]);
   return (
@@ -233,7 +263,7 @@ function StatusBar() {
           </button>
         )}
         <TerminalToggle className={seg} />
-        <span className={cn(seg, 'pr-2')}><ThemeToggle /></span>
+        <span className={cn(seg, 'gap-2 pr-2')}><AccentPicker /><ThemeToggle /></span>
       </div>
     </footer>
   );

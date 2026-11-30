@@ -237,7 +237,8 @@ function Working({ agent, feed }: { agent: Agent; feed: FeedState }) {
         <span className="shrink-0 text-muted">{label}…</span>
         {detail && <span className="truncate font-mono text-2xs">{detail}</span>}
       </span>
-      {elapsed > 3000 && <span className="ml-auto shrink-0 font-mono text-2xs">{formatDuration(Math.round(elapsed / 1000) * 1000)}</span>}
+      {/* Right after the activity, not pushed to the far edge where it floats mid-screen. */}
+      {elapsed > 3000 && <span className="shrink-0 font-mono text-2xs text-dim">· {formatDuration(Math.round(elapsed / 1000) * 1000)}</span>}
     </div>
   );
 }

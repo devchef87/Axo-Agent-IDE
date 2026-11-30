@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { BookOpen, ListTree, Code2, Eye, FileSearch, Users, Columns2, FolderOpen, FolderPlus, GitFork, Monitor, Moon, PanelRight, Plus, RefreshCw, Bell, BellOff, Search, Server, SquareTerminal, Sun, UsersRound, X, type LucideIcon } from 'lucide-react';
+import { BookOpen, ListTree, Code2, Eye, FileSearch, Users, Columns2, FolderOpen, FolderPlus, GitFork, Monitor, Moon, PanelRight, Plus, RefreshCw, Bell, BellOff, Search, Server, SquareTerminal, Sun, UsersRound, X, type LucideIcon, Palette } from 'lucide-react';
 import type { AgentStatus } from '@axo/protocol';
 import { focusedSel, useAxo } from '../stores/store.ts';
 import { contextPlace, useTerminals } from '../stores/terminals.ts';
-import { useTheme, type ThemePref } from '../lib/theme.ts';
+import { ACCENTS, useTheme, type ThemePref } from '../lib/theme.ts';
 import { fuzzyFilter } from '../lib/fuzzy.ts';
 import { focusSidebar, openNewAgent, openQuickOpen, toggleDrawer, toggleView } from '../lib/actions.ts';
 import { isElectron } from '../lib/bridge.ts';
@@ -102,6 +102,10 @@ function useCommands(open: boolean): Command[] {
     });
     for (const p of ['system', 'light', 'dark'] as ThemePref[]) {
       if (p !== pref) out.push({ id: `theme:${p}`, group: 'Actions', label: `Theme: ${p[0].toUpperCase()}${p.slice(1)}`, icon: THEME_ICON[p], run: () => useTheme.getState().setPref(p) });
+    }
+    const accent = useTheme.getState().accent;
+    for (const a of ACCENTS) {
+      if (a.id !== accent) out.push({ id: `accent:${a.id}`, group: 'Actions', label: `Accent: ${a.label}`, icon: Palette, run: () => useTheme.getState().setAccent(a.id) });
     }
     if (isElectron) {
       const on = notificationsEnabled();

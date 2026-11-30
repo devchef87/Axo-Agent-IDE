@@ -95,3 +95,22 @@ describe('palette', () => {
     assert.equal((block.match(/danger/g) ?? []).length, 1);
   });
 });
+
+describe('accent presets', () => {
+  const ACCENTS = ['blue', 'cyan', 'green', 'orange', 'red', 'pink', 'white'];
+  it('every preset is defined for both themes, and the picker lists exactly these', () => {
+    const lib = readFileSync(new URL('../src/lib/theme.ts', import.meta.url), 'utf8');
+    for (const a of ACCENTS) {
+      assert.match(lib, new RegExp(`'${a}'`), `theme.ts lists ${a}`);
+      for (const th of ['dark', 'light']) tokens(`[data-theme="${th}"][data-accent="${a}"]`);
+    }
+  });
+  for (const a of ACCENTS) for (const th of ['dark', 'light'] as const) {
+    it(`${a} on ${th} passes the same accent checks as the default`, () => {
+      const t = { ...THEMES[th], ...tokens(`[data-theme="${th}"][data-accent="${a}"]`) };
+      for (const k of ['accent', 'accent-hover']) assert.ok(contrast(t['accent-fg'], t[k]) >= 4.5, `accent-fg on ${k}: ${contrast(t['accent-fg'], t[k]).toFixed(2)}`);
+      for (const bg of ['bg', 'panel']) assert.ok(contrast(t['accent-text'], t[bg]) >= 4.5, `accent-text on ${bg}: ${contrast(t['accent-text'], t[bg]).toFixed(2)}`);
+      for (const bg of ['bg', 'panel', 'elevated', 'inset', 'hover']) assert.ok(contrast(t.working, t[bg]) >= 3, `working on ${bg}: ${contrast(t.working, t[bg]).toFixed(2)}`);
+    });
+  }
+});
