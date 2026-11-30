@@ -60,11 +60,7 @@ export function TerminalPanel() {
       <div className="relative min-h-0 flex-1">
         {tabs.map((t) => <TerminalView key={t.key} tab={t} shown={open && t.key === active} />)}
         {!tabs.length && (
-          <div className="flex h-full items-center justify-center">
-            <button onClick={() => void useTerminals.getState().create()} className="flex items-center gap-1.5 text-xs text-faint hover:text-primary cursor-pointer">
-              <Plus size={12} /> New terminal
-            </button>
-          </div>
+          <EmptyTerminals />
         )}
       </div>
     </section>
@@ -119,7 +115,27 @@ function TerminalBar({ tabs, active }: { tabs: TermTab[]; active: string | null 
   );
 }
 
-/** "+" opens where you're working; the chevron lists every connected server and project. */
+/** No terminals yet: one button per connected server, so picking where is the first thing you see. */
+function EmptyTerminals() {
+  const nodes = useAxo((s) => s.nodes);
+  const order = useAxo((s) => s.nodeOrder);
+  const online = order.filter((k) => nodes[k].status === 'online');
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2.5">
+      <span className="text-xs text-faint">{online.length ? 'Open a terminal on' : 'No server is connected.'}</span>
+      <div className="flex flex-wrap justify-center gap-1.5 px-4">
+        {online.map((k) => (
+          <button key={k} onClick={() => void useTerminals.getState().create({ nodeKey: k, label: `${nodes[k].name} · ~` })}
+            className="flex h-7 items-center gap-1.5 rounded-[5px] border border-border px-2.5 text-xs text-secondary hover:border-border-strong hover:text-primary cursor-pointer">
+            <Plus size={11} /> {nodes[k].name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** "+" opens where you're working; the labelled picker next to it lists every connected server and project. */
 function NewTerminalButton() {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -135,9 +151,10 @@ function NewTerminalButton() {
   return (
     <div ref={ref} className="relative flex items-center">
       <IconButton title={`New terminal${contextPlace() ? ` in ${contextPlace()!.label}` : ''}`} onClick={() => void useTerminals.getState().create()}><Plus size={13} /></IconButton>
-      <IconButton title="New terminal in…" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="w-4">
-        <ChevronUp size={11} />
-      </IconButton>
+      <button title="Choose a server or project for a new terminal" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}
+        className="flex h-6 items-center gap-1 rounded px-1.5 text-2xs text-muted hover:bg-hover hover:text-primary cursor-pointer">
+        {contextPlace()?.label.split(' · ')[0] ?? 'Server'} <ChevronUp size={11} />
+      </button>
       {menu && (
         <div role="menu" className="absolute bottom-full right-0 z-30 mb-1 max-h-80 w-64 overflow-y-auto rounded border border-border bg-elevated py-1 shadow-[var(--shadow)]">
           {here && (
