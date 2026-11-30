@@ -9,14 +9,14 @@ import * as Haptics from 'expo-haptics';
 import { Feather, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import type { Agent, FeedItem } from '@axo/protocol';
 import type { FeedState } from '../lib/store.ts';
-import { activityOf, foldText, greeting, linksIn, senderOf, toChat, type ChatRow } from '../lib/feed.ts';
+import { activityOf, foldText, greeting, linksIn, senderOf, sentAgo, toChat, type ChatRow } from '../lib/feed.ts';
 import { parseAttachments, sentPreviews } from '../lib/attachments.ts';
 import { parseWatchMessage, type WatchNotice, type WatchTone } from '../lib/watch-msg.ts';
 import { C, TYPE } from '../theme.ts';
 import { Text } from './text.tsx';
 import { Markdown } from './markdown.tsx';
 import { showSheet } from './dialog.tsx';
-import { REFRESH_REASON } from './ui.tsx';
+import { REFRESH_REASON, useTick } from './ui.tsx';
 
 /**
  * The chat, read like a document: your messages in bubbles, the agent's answers as plain full-width text.
@@ -29,8 +29,8 @@ import { REFRESH_REASON } from './ui.tsx';
 const TOP = 8;          // gap above your message once it has slid to the top
 const JUMP_AT = 300;
 
-interface FeedCtx { selectText: (text: string) => void }
-const Ctx = createContext<FeedCtx>({ selectText: () => {} });
+interface FeedCtx { selectText: (text: string) => void; now: number }
+const Ctx = createContext<FeedCtx>({ selectText: () => {}, now: 0 });
 
 type Row = ChatRow | { type: 'working'; id: string };
 const WORKING: Row = { type: 'working', id: '__working' };
@@ -118,7 +118,9 @@ export function Feed({ feed, agent, onLoadOlder, bottomInset = 0 }: { feed: Feed
   }, [bottomInset]);
 
   const [selecting, setSelecting] = useState<string | null>(null);
-  const ctx = useMemo<FeedCtx>(() => ({ selectText: setSelecting }), []);
+  // One clock for every message's "5 min ago", ticking every 30 s; only the stamps re-render.
+  const tick = useTick(true, 30_000);
+  const ctx = useMemo<FeedCtx>(() => ({ selectText: setSelecting, now: Date.now() }), [tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The answer still being written (after the last non-answer row) gets no copy/sources until the turn ends.
   const openFrom = working ? data.findLastIndex((r) => r.type === 'item' && r.item.kind !== 'text') + 1 : data.length;
@@ -172,7 +174,7 @@ const RowView = memo(function RowView({ row, settled }: { row: ChatRow; settled:
   const item = row.item;
   switch (item.kind) {
     case 'user': return <UserMessage item={item} />;
-    case 'text': return <Answer text={item.text} continued={row.continued} answer={settled ? row.answer : undefined} />;
+    case 'text': return <Answer text={item.text} ts={item.ts} continued={row.continued} answer={settled ? row.answer : undefined} />;
     case 'system': return <SystemLine item={item} />;
     case 'turn': return <TurnNotice item={item} />;
     case 'rotation': return <RotationDivider item={item} />;
@@ -210,6 +212,7 @@ function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
             <FoldedText text={text} color={C.primary} size={TYPE.bubble} lineHeight={TYPE.bubbleLine} />
           </Pressable>
         )}
+        <Stamp ts={item.ts} style={{ marginTop: 5, marginRight: 6 }} />
       </View>
     );
   }
@@ -290,19 +293,27 @@ function FoldedText({ text, color, size, lineHeight }: { text: string; color: st
 }
 
 /** An answer: plain full-width markdown. The answer's last reply, once finished, gets copy and sources below it. */
-function Answer({ text, continued, answer }: { text: string; continued: boolean; answer?: string }) {
+/** Each message is stamped with when it was sent; the answer's last one also gets copy and sources beside it. */
+function Answer({ text, ts, continued, answer }: { text: string; ts?: number; continued: boolean; answer?: string }) {
   const onLongPress = useLongPress(text);
   return (
-    <View style={{ marginTop: continued ? 12 : 20 }}>
+    <View style={{ marginTop: continued ? 14 : 20 }}>
       <Pressable onLongPress={onLongPress}>
         <Markdown text={text} />
       </Pressable>
-      {answer !== undefined && <AnswerActions text={answer} />}
+      {answer !== undefined ? <AnswerActions text={answer} ts={ts} />
+        : ts !== undefined && <Stamp ts={ts} style={{ marginTop: 6 }} />}
     </View>
   );
 }
 
-function AnswerActions({ text }: { text: string }) {
+/** "just now", "5 min ago", "3 h ago", "Yesterday 4:12 PM", "Nov 28, 4:12 PM". */
+function Stamp({ ts, style }: { ts: number; style?: object }) {
+  const { now } = useContext(Ctx);
+  return <Text style={[{ color: C.dim, fontSize: 12, lineHeight: 16 }, style]}>{sentAgo(ts, now)}</Text>;
+}
+
+function AnswerActions({ text, ts }: { text: string; ts?: number }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -316,7 +327,8 @@ function AnswerActions({ text }: { text: string }) {
     onPress: () => void Linking.openURL(url).catch(() => {}),
   })), 'Sources');
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginLeft: -8 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, marginLeft: -8 }}>
+      {ts !== undefined && <Stamp ts={ts} style={{ marginLeft: 8, marginRight: 2 }} />}
       <Pressable onPress={() => { copy(text); setCopied(true); }} hitSlop={6} accessibilityLabel="Copy answer"
         style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : 'transparent' })}>
         <MaterialIcons name={copied ? 'check' : 'content-copy'} size={18} color={C.dim} />
