@@ -100,9 +100,9 @@ function TitleBar() {
   return (
     <header className={cn('relative flex h-[44px] shrink-0 select-none items-center gap-4 border-b border-border bg-panel pr-3', mac ? 'drag pl-[88px]' : 'pl-4')}>
       {/* Logo and view tabs share one baseline (same size, no boxes), so they read as one row. */}
-      <div className="flex items-baseline gap-5">
-      <span className="text-[14px] font-semibold leading-none tracking-[-0.01em] text-primary">Axo</span>
-      <nav role="tablist" aria-label="View" className="no-drag flex items-baseline gap-4">
+      <div className="flex items-baseline gap-4">
+      <span className="text-[12.5px] font-semibold leading-none tracking-[-0.01em] text-primary">Axo</span>
+      <nav role="tablist" aria-label="View" className="no-drag flex items-baseline gap-3.5">
         {VIEWS.map(({ id, label }) => (
           <button
             key={id}
@@ -110,7 +110,7 @@ function TitleBar() {
             aria-selected={view === id}
             title={id === 'fleet' || id === 'editor' ? `${label} · ⌘E switches Fleet/Editor` : label}
             onClick={() => setView(id)}
-            className={cn('flex items-baseline gap-1.5 py-1.5 text-[13px] leading-none cursor-pointer transition-colors',
+            className={cn('flex items-baseline gap-1.5 py-1.5 text-[11.5px] leading-none cursor-pointer transition-colors',
               view === id ? 'text-accent-text' : 'text-muted hover:text-primary')}
           >
             {label}
