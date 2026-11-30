@@ -6,28 +6,46 @@ import type { Preview } from './store.ts';
 export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 export type ChatRow =
   | { type: 'item'; id: string; item: FeedItem; continued: boolean; answer?: string }
-  | { type: 'draft'; id: string; text: string; thinking: boolean; continued: boolean; answer?: undefined };
+  | { type: 'draft'; id: string; text: string; continued: boolean; answer?: undefined }
+  | { type: 'thinking'; id: string; text: string; live: boolean; continued: boolean; answer?: undefined };
 
 const inAnswer = (r: ChatRow | undefined) =>
-  r?.type === 'draft' || (r?.type === 'item' && (r.item.kind === 'text' || r.item.kind === 'thinking'));
+  r?.type === 'draft' || r?.type === 'thinking' || (r?.type === 'item' && r.item.kind === 'text');
 
 /**
  * The phone's chat is messages only: tool calls and turn stats (time, cost) are dropped, except a turn that was
  * stopped or failed. Replies and thinking back to back form one answer: `continued` marks the rows after the first,
  * and the answer's last reply carries the whole answer's text in `answer` (for its copy button and sources).
+ * All of an answer's thinking (one block per step, between the hidden tool calls) merges into a single row.
  * A streamed draft keeps its item's id, so the same row stays mounted when the final text lands.
  */
 export function toChat(items: FeedItem[], drafts: Record<string, { text: string; thinking?: boolean }>): ChatRow[] {
   const out: ChatRow[] = [];
-  const push = (r: ChatRow) => { r.continued = inAnswer(r) && inAnswer(out.at(-1)); out.push(r); };
+  let thought: Extract<ChatRow, { type: 'thinking' }> | null = null; // this answer's thinking row
+  const push = (r: ChatRow) => {
+    r.continued = inAnswer(r) && inAnswer(out.at(-1));
+    if (!inAnswer(r)) thought = null;
+    out.push(r);
+  };
+  const think = (id: string, text: string, live: boolean) => {
+    if (!text.trim()) return;
+    if (thought) { thought.text += `\n\n${text}`; thought.live = live; return; }
+    thought = { type: 'thinking', id, text, live, continued: false };
+    push(thought);
+  };
   const ids = new Set<string>();
   for (const item of items) {
     ids.add(item.id);
     if (item.kind === 'tool') continue;
     if (item.kind === 'turn' && !item.interrupted && !item.isError) continue;
+    if (item.kind === 'thinking') { think(item.id, item.text, false); continue; }
     push({ type: 'item', id: item.id, item, continued: false });
   }
-  for (const [id, d] of Object.entries(drafts)) if (!ids.has(id)) push({ type: 'draft', id, text: d.text, thinking: !!d.thinking, continued: false });
+  for (const [id, d] of Object.entries(drafts)) {
+    if (ids.has(id)) continue;
+    if (d.thinking) think(id, d.text, true);
+    else push({ type: 'draft', id, text: d.text, continued: false });
+  }
   // Close each answer: its last finished reply gets the answer's full text.
   let texts: string[] = [];
   let lastReply: ChatRow | null = null;
@@ -82,7 +100,7 @@ export function foldText(text: string, { maxLines = 14, keepLines = 8, maxChars 
 export type Sender = 'you' | 'watch' | 'axo' | 'agent';
 export function senderOf(author: string): Sender {
   if (author === 'user') return 'you';
-  if (author === 'watch') return 'watch';
+  if (author === 'watch' || author === 'schedule') return 'watch';
   if (author === 'axo') return 'axo';
   return 'agent'; // InnerChat: another agent's name
 }

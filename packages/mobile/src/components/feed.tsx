@@ -11,6 +11,7 @@ import type { Agent, FeedItem } from '@axo/protocol';
 import type { FeedState } from '../lib/store.ts';
 import { activityOf, foldText, greeting, linksIn, senderOf, toChat, type ChatRow } from '../lib/feed.ts';
 import { parseAttachments, sentPreviews } from '../lib/attachments.ts';
+import { parseWatchMessage, type WatchNotice, type WatchTone } from '../lib/watch-msg.ts';
 import { C, TYPE } from '../theme.ts';
 import { Text } from './text.tsx';
 import { Markdown } from './markdown.tsx';
@@ -120,7 +121,7 @@ export function Feed({ feed, agent, onLoadOlder, bottomInset = 0 }: { feed: Feed
   const ctx = useMemo<FeedCtx>(() => ({ selectText: setSelecting }), []);
 
   // The answer still being written (after the last non-answer row) gets no copy/sources until the turn ends.
-  const openFrom = working ? data.findLastIndex((r) => r.type === 'item' && r.item.kind !== 'text' && r.item.kind !== 'thinking') + 1 : data.length;
+  const openFrom = working ? data.findLastIndex((r) => r.type === 'item' && r.item.kind !== 'text') + 1 : data.length;
   const render = useCallback(({ item, index }: { item: Row; index: number }) => (
     <View onLayout={(e: LayoutChangeEvent) => measure(item.id, e.nativeEvent.layout.height)}>
       {item.type === 'working' ? <Working activity={activity} />
@@ -166,16 +167,12 @@ export function Feed({ feed, agent, onLoadOlder, bottomInset = 0 }: { feed: Feed
 }
 
 const RowView = memo(function RowView({ row, settled }: { row: ChatRow; settled: boolean }) {
-  if (row.type === 'draft') {
-    return row.thinking
-      ? <Thinking text={row.text} live continued={row.continued} />
-      : <Answer text={row.text} continued={row.continued} />;
-  }
+  if (row.type === 'thinking') return <Thinking text={row.text} live={row.live} continued={row.continued} />;
+  if (row.type === 'draft') return <Answer text={row.text} continued={row.continued} />;
   const item = row.item;
   switch (item.kind) {
     case 'user': return <UserMessage item={item} />;
     case 'text': return <Answer text={item.text} continued={row.continued} answer={settled ? row.answer : undefined} />;
-    case 'thinking': return <Thinking text={item.text} continued={row.continued} />;
     case 'system': return <SystemLine item={item} />;
     case 'turn': return <TurnNotice item={item} />;
     case 'rotation': return <RotationDivider item={item} />;
@@ -216,13 +213,44 @@ function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
       </View>
     );
   }
-  // A watch result, an Axo notice, or another agent (InnerChat): no bubble, a quiet label.
-  const label = who === 'watch' ? 'Watch' : who === 'axo' ? 'Axo' : item.author;
+  // Watch and schedule wake-ups and Axo notices are written for the agent: one quiet line, full text on tap.
+  const notice = parseWatchMessage(item.text, item.author);
+  if (notice) return <QuietLine icon={item.author === 'schedule' ? 'calendar' : 'eye'} kind={item.author === 'schedule' ? 'Scheduled' : 'Watch'} notice={notice} text={item.text} />;
+  if (who === 'axo') {
+    const first = item.text.split('\n').find((l) => l.trim())?.replace(/^\[|\]$/g, '') ?? 'Notice';
+    return <QuietLine icon="info" kind="Axo" notice={{ label: first, tone: 'ok', detail: '' }} text={item.text} />;
+  }
+  // Another agent (InnerChat): no bubble, a quiet label.
   return (
     <Pressable onLongPress={onLongPress} style={{ marginTop: 20, marginBottom: 4 }}>
-      <Text style={{ color: who === 'watch' ? C.warning : C.dim, fontSize: 12, fontWeight: '500', marginBottom: 4 }}>{label}</Text>
+      <Text style={{ color: C.dim, fontSize: 12, fontWeight: '500', marginBottom: 4 }}>{item.author}</Text>
       <FoldedText text={item.text} color={C.muted} size={15} lineHeight={22} />
     </Pressable>
+  );
+}
+
+const TONE: Record<WatchTone, string> = { ok: C.dim, met: C.dim, scheduled: C.dim, failed: C.danger, timeout: C.warning, lost: C.warning };
+
+/** e.g. 👁 Watch "apk build" · exit 0 — small and grey (red on failure, amber on timeout). Tap for the full message. */
+function QuietLine({ icon, kind, notice, text }: { icon: 'eye' | 'calendar' | 'info'; kind: string; notice: WatchNotice; text: string }) {
+  const [open, setOpen] = useState(false);
+  const tone = TONE[notice.tone];
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Pressable onPress={() => setOpen(!open)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', minHeight: 28, marginLeft: -6, paddingHorizontal: 6, borderRadius: 14, backgroundColor: pressed ? C.hover : 'transparent' })}>
+        <Feather name={icon} size={12} color={tone} />
+        <Text style={{ color: tone, fontSize: 12.5 }}>{kind}</Text>
+        <Text style={{ color: C.dim, fontSize: 12.5, flexShrink: 1 }} numberOfLines={1}>{kind === 'Watch' ? `"${notice.label}"` : notice.label}</Text>
+        {!!notice.detail && <Text style={{ color: tone, fontSize: 12.5 }}>· {notice.detail}</Text>}
+        <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={15} color={C.dim} />
+      </Pressable>
+      {open && (
+        <ScrollView nestedScrollEnabled style={{ maxHeight: 320, marginTop: 6, borderRadius: 12, backgroundColor: C.codeBg }} contentContainerStyle={{ padding: 12 }}>
+          <Text selectable style={{ color: C.dim, fontSize: 12, lineHeight: 18, fontFamily: 'monospace' }}>{text}</Text>
+        </ScrollView>
+      )}
+    </View>
   );
 }
 

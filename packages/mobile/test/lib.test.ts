@@ -58,7 +58,21 @@ test('toChat keeps messages only, shares headers between back-to-back replies, k
   assert.deepEqual(rows.map((r) => r.id), ['u1', 'x1', 'x2', 'u2', 'r2', 'th-0', 'm-0']);
   assert.deepEqual(rows.map((r) => r.continued), [false, false, true, false, false, false, true]);
   assert.deepEqual(rows.map((r) => r.answer), [undefined, undefined, 'checking\n\ndone', undefined, undefined, undefined, undefined]);
-  assert.equal(rows[5].type === 'draft' && rows[5].thinking, true);
+  assert.equal(rows[5].type === 'thinking' && rows[5].live, true);
+});
+
+test('toChat merges an answer\'s thinking steps into one row', () => {
+  const th = (id: string, text: string): FeedItem => ({ ...base, id, kind: 'thinking', text } as FeedItem);
+  const items: FeedItem[] = [
+    { ...base, id: 'u1', kind: 'user', text: 'go', author: 'user' },
+    th('a', 'one'), tool('t1'), th('b', 'two'), tool('t2'), th('c', 'three'),
+    { ...base, id: 'x1', kind: 'text', text: 'done' },
+    { ...base, id: 'u2', kind: 'user', text: 'more', author: 'user' },
+    th('d', 'four'),
+  ];
+  const rows = toChat(items, {});
+  assert.deepEqual(rows.map((r) => r.id), ['u1', 'a', 'x1', 'u2', 'd']);
+  assert.equal(rows[1].type === 'thinking' && rows[1].text, 'one\n\ntwo\n\nthree');
 });
 
 test('linksIn finds markdown and bare links once each', () => {
