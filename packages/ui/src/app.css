@@ -260,6 +260,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex="-1
 .md a:hover { text-decoration-color: currentColor; }
 .md strong { color: inherit; font-weight: 600; }
 .md code { font-family: var(--font-mono); font-size: 0.85em; background: color-mix(in oklab, var(--accent) 20%, transparent); padding: 0.05em 0.35em; border-radius: 3px; color: var(--accent-text); }
+/* Dark: a deep tint (accent mixed toward black), so bright accents like aqua don't glow behind code. */
+[data-theme="dark"] .md code { background: color-mix(in oklab, color-mix(in oklab, var(--accent) 55%, #000) 32%, transparent); }
 .md pre { background: var(--inset); border: 1px solid var(--border-subtle); border-radius: 3px; padding: 0.7em 0.9em; overflow-x: auto; margin: 0.9em 0; }
 .md pre code { background: none; padding: 0; font-size: 0.82em; line-height: 1.5; color: var(--text-body); }
 .md blockquote { border-left: 2px solid var(--border); padding-left: 0.8em; color: var(--text-body); margin: 0.75em 0; }
