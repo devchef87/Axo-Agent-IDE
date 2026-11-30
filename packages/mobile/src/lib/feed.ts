@@ -121,6 +121,21 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+/** When a message was sent, for the stamp under it. Accepts ms or s timestamps. */
+export function sentAgo(ts: number, now = Date.now()): string {
+  const t = ts > 1e12 ? ts : ts * 1000;
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  const d = new Date(t);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (s < 6 * 3600) return `${Math.floor(s / 3600)} h ago`;
+  const today = new Date(now); today.setHours(0, 0, 0, 0);
+  if (t >= today.getTime()) return `Today ${time}`;
+  if (t >= today.getTime() - 86_400_000) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
 export function timeAgo(ts: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ts) / 1000));
   if (s < 60) return 'now';

@@ -115,12 +115,12 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
                 onLoadOlder={() => void useAxo.getState().loadFeed(selected.nodeKey, selected.agentId, true)}
               />
             </View>
-            {/* Floating composer: overlays the chat, which scrolls underneath it. */}
+            {/* Composer: the chat scrolls up to the pill and stops there; below it (to the nav bar) is solid page. */}
             {/* Sticks to the top of the keyboard; with it closed, sits off the bottom edge. Opened offset drops
                 the nav-bar padding, which the keyboard already covers. */}
             <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom + 4 }} pointerEvents="box-none"
               onLayout={(e) => setComposerH(e.nativeEvent.layout.height)}
-              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: insets.bottom + 10 }}>
+              style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: insets.bottom + 10, backgroundColor: C.bg }}>
               <Composer
                 agent={agent}
                 disabled={offline}

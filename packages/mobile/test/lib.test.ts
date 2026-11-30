@@ -5,7 +5,7 @@ import type { FeedItem } from '@axo/protocol';
 
 (globalThis as any).__DEV__ = false;
 const { isAllowedUrl, parsePairing } = await import('../src/lib/pairing.ts');
-const { activityOf, foldText, greeting, linksIn, previewOf, senderOf, toChat } = await import('../src/lib/feed.ts');
+const { activityOf, foldText, greeting, linksIn, previewOf, senderOf, sentAgo, toChat } = await import('../src/lib/feed.ts');
 
 test('only Tailscale addresses are allowed over http', () => {
   assert.ok(isAllowedUrl('http://100.101.102.103:31500'));
@@ -131,4 +131,14 @@ test('parseAttachments inverts withAttachments', async () => {
   assert.deepEqual(parseAttachments(withAttachments('look', ['/a/x.png', '/a/y.pdf'])), { text: 'look', paths: ['/a/x.png', '/a/y.pdf'] });
   assert.deepEqual(parseAttachments(withAttachments('', ['/a/x.png'])), { text: '', paths: ['/a/x.png'] });
   assert.deepEqual(parseAttachments('plain'), { text: 'plain', paths: [] });
+});
+
+test('sentAgo reads naturally', () => {
+  const now = new Date(2026, 10, 30, 15, 0).getTime();
+  assert.equal(sentAgo(now - 20_000, now), 'just now');
+  assert.equal(sentAgo(now - 5 * 60_000, now), '5 min ago');
+  assert.equal(sentAgo(now - 2 * 3600_000, now), '2 h ago');
+  assert.match(sentAgo(new Date(2026, 10, 30, 7, 5).getTime(), now), /^Today 7:05/);
+  assert.match(sentAgo(new Date(2026, 10, 29, 16, 12).getTime(), now), /^Yesterday 4:12/);
+  assert.match(sentAgo(new Date(2026, 10, 20, 9, 0).getTime(), now), /^Nov 20, 9:00/);
 });
