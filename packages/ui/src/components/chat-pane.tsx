@@ -239,33 +239,35 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
           <button
             title="Attach images or files (or paste / drop them here)"
             onClick={() => picker.current?.click()}
-            className="flex h-8 items-center gap-1.5 rounded-[4px] px-2.5 text-xs text-secondary hover:bg-hover hover:text-primary cursor-pointer"
+            aria-label="Attach files"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-primary cursor-pointer"
           >
-            <Paperclip size={14} strokeWidth={1.75} /> Attach
+            <Paperclip size={15} strokeWidth={1.75} />
           </button>
           {agent.queued > 0 && (
             <span className="rounded-[4px] bg-control px-2 py-0.5 text-2xs text-secondary" title="Delivered when the current turn ends">
               {agent.queued} queued
             </span>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1.5">
             {working && (
               <button
                 title="Stop the current turn (Esc)"
+                aria-label="Stop"
                 onClick={() => void client(sel.nodeKey).post(`/agents/${agent.id}/interrupt`)}
-                className="flex h-8 items-center gap-2 rounded-[4px] border border-border bg-control px-3 text-xs font-medium text-primary hover:border-danger/60 hover:text-danger cursor-pointer"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-control text-primary hover:bg-danger/20 hover:text-danger cursor-pointer"
               >
-                <Square size={10} fill="currentColor" /> Stop <kbd className="font-mono text-2xs text-muted">Esc</kbd>
+                <Square size={10} fill="currentColor" />
               </button>
             )}
             <button
               title={working ? 'Queue for after this turn (Enter)' : 'Send (Enter) · Shift+Enter for a new line'}
+              aria-label={working ? 'Queue' : 'Send'}
               disabled={(!text.trim() && !ready.length) || uploading}
               onClick={() => void send()}
-              className="flex h-8 items-center gap-2 rounded-[4px] bg-accent pl-3 pr-2.5 text-xs font-medium text-accent-fg hover:bg-accent-hover disabled:bg-control disabled:text-muted cursor-pointer disabled:cursor-default"
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover disabled:bg-control disabled:text-muted cursor-pointer disabled:cursor-default"
             >
-              {working ? 'Queue' : 'Send'}
-              <ArrowUp size={14} strokeWidth={2.25} />
+              <ArrowUp size={15} strokeWidth={2.25} />
             </button>
           </div>
         </div>
