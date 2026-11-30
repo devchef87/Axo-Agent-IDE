@@ -1,39 +1,64 @@
-import { createContext, memo, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, Image, Modal, Pressable, ScrollView, View, type LayoutChangeEvent } from 'react-native';
+import { createContext, memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, FlatList, Pressable, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { Text } from './text.tsx';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import type { Agent, FeedItem } from '@axo/protocol';
-import { imageUrl, type FeedState } from '../lib/store.ts';
-import { foldText, formatDuration, senderOf, timeAgo, toBlocks, verbOf, type Block, type ToolItem } from '../lib/feed.ts';
+import type { FeedState } from '../lib/store.ts';
+import { activityOf, foldText, formatDuration, senderOf, timeAgo, toChat, type ChatRow } from '../lib/feed.ts';
 import { C, HAIR, mono, TYPE } from '../theme.ts';
 import { Feather } from '@expo/vector-icons';
 import { Markdown } from './markdown.tsx';
 import { REFRESH_REASON, usePulse, useTick } from './ui.tsx';
 
 /**
- * The chat. An inverted FlatList so it opens at the newest message and stays pinned there
- * as replies stream in; scrolling up pages in older history.
+ * The chat: messages only (no tool calls, no turn stats). An inverted FlatList, so it opens at the newest message.
+ * Scrolling is yours: at the bottom it follows a streaming reply; scrolled up, nothing moves under you
+ * (maintainVisibleContentPosition compensates for content growing below).
  */
-/** What blocks need from the open chat: the agent's name/role for reply headers, and tool-image URLs. */
-interface FeedCtx { name: string; role: string; urlFor: (id: string) => string | null }
-const Ctx = createContext<FeedCtx>({ name: '', role: '', urlFor: () => null });
+interface FeedCtx {
+  name: string; role: string;
+  /** Replies at or after this were watched arriving, so they never auto-fold. */
+  openedAt: number;
+  /** Replies you expanded, kept across FlatList recycling. */
+  expanded: Set<string>;
+  /** Scroll so content that just grew by `dy` keeps its top where it was. */
+  keepTop: (dy: number) => void;
+}
+const Ctx = createContext<FeedCtx>({ name: '', role: '', openedAt: 0, expanded: new Set(), keepTop: () => {} });
 
-export function Feed({ feed, agent, nodeKey, onLoadOlder, bottomInset = 0 }: { feed: FeedState; agent: Agent; nodeKey: string; onLoadOlder: () => void; bottomInset?: number }) {
-  const ctx = useMemo<FeedCtx>(() => ({ name: agent.name, role: agent.role, urlFor: (id) => imageUrl(nodeKey, agent.id, id) }), [nodeKey, agent.id, agent.name, agent.role]);
-  const blocks = useMemo(() => toBlocks(feed.items, feed.drafts), [feed.items, feed.drafts]);
-  const data = useMemo(() => blocks.slice().reverse(), [blocks]);
+type Row = ChatRow | { type: 'working'; id: string };
+const WORKING: Row = { type: 'working', id: '__working' };
+
+export function Feed({ feed, agent, onLoadOlder, bottomInset = 0 }: { feed: FeedState; agent: Agent; onLoadOlder: () => void; bottomInset?: number }) {
+  const list = useRef<FlatList<Row>>(null);
+  const offset = useRef(0);
+  const [openedAt] = useState(Date.now);
+  const [expanded] = useState(() => new Set<string>());
+  const keepTop = useCallback((dy: number) => {
+    // Inverted: a larger offset scrolls toward older messages, which moves what's on screen down.
+    if (dy > 0) list.current?.scrollToOffset({ offset: offset.current + dy, animated: false });
+  }, []);
+  const ctx = useMemo<FeedCtx>(() => ({ name: agent.name, role: agent.role, openedAt, expanded, keepTop }), [agent.name, agent.role, openedAt, expanded, keepTop]);
+  const rows = useMemo(() => toChat(feed.items, feed.drafts), [feed.items, feed.drafts]);
   const working = agent.status === 'working' || agent.status === 'starting';
-  const latestText = useMemo(() => blocks.findLast((b) => b.type === 'item' && b.item.kind === 'text')?.id, [blocks]);
+  const streaming = rows.at(-1)?.type === 'draft';
+  const data = useMemo<Row[]>(() => {
+    const r: Row[] = rows.slice().reverse();
+    return working && !streaming ? [WORKING, ...r] : r;
+  }, [rows, working, streaming]);
+  const tool = useMemo(() => feed.items.findLast((i) => i.kind === 'tool' && i.status === 'running'), [feed.items]);
+  const activity = activityOf(tool?.kind === 'tool' ? tool.tool : undefined);
 
-  const render = useCallback(({ item, index }: { item: Block; index: number }) => (
-    <BlockView block={item} live={working && index < 2} latest={item.id === latestText} />
-  ), [working, latestText]);
+  const render = useCallback(({ item }: { item: Row }) => (
+    item.type === 'working' ? <Working agent={agent} activity={activity} /> : <RowView row={item} />
+  ), [agent, activity]);
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; }, []);
 
   if (!feed.loaded) {
     return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.dim} /></View>;
   }
-  if (!blocks.length && !working) {
+  if (!rows.length && !working) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, paddingBottom: 32 + bottomInset }}>
         <Text style={{ color: C.primary, fontSize: 16, fontWeight: '500', marginBottom: 4 }}>{agent.name} is ready.</Text>
@@ -44,13 +69,17 @@ export function Feed({ feed, agent, nodeKey, onLoadOlder, bottomInset = 0 }: { f
   return (
     <Ctx.Provider value={ctx}>
     <FlatList
+      ref={list}
       inverted
       data={data}
-      keyExtractor={(b) => b.id}
+      keyExtractor={(r) => r.id}
       renderItem={render}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}
-      // Inverted: the header sits at the bottom. Room for the floating composer, so the last message clears it.
-      ListHeaderComponent={<>{working && <Working agent={agent} last={blocks.at(-1)} />}<View style={{ height: bottomInset }} /></>}
+      // Inverted, so paddingTop is the bottom: room for the floating composer.
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12 + bottomInset, paddingBottom: 12 }}
+      // Hold what you're reading still as replies stream in below it; within 40pt of the bottom, follow the stream.
+      maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 40 }}
+      onScroll={onScroll}
+      scrollEventThrottle={32}
       ListFooterComponent={feed.loadingOlder ? <ActivityIndicator color={C.dim} style={{ marginVertical: 12 }} /> : undefined}
       onEndReached={feed.hasMore ? onLoadOlder : undefined}
       onEndReachedThreshold={0.5}
@@ -58,21 +87,20 @@ export function Feed({ feed, agent, nodeKey, onLoadOlder, bottomInset = 0 }: { f
       keyboardDismissMode="interactive"
       initialNumToRender={12}
       maxToRenderPerBatch={8}
-      windowSize={9}
+      windowSize={11}
     />
     </Ctx.Provider>
   );
 }
 
-const BlockView = memo(function BlockView({ block, live, latest }: { block: Block; live: boolean; latest: boolean }) {
-  if (block.type === 'tools') return <ToolGroup items={block.items} live={live} />;
-  if (block.type === 'draft') return <AgentMessage><Markdown text={block.text} /></AgentMessage>;
-  const item = block.item;
+const RowView = memo(function RowView({ row }: { row: ChatRow }) {
+  if (row.type === 'draft') return <AgentMessage continued={row.continued}><Reply id={row.id} text={row.text} streaming /></AgentMessage>;
+  const item = row.item;
   switch (item.kind) {
     case 'user': return <UserMessage item={item} />;
-    case 'text': return <AgentMessage ts={item.ts} copyText={item.text}><Reply text={item.text} /></AgentMessage>;
+    case 'text': return <AgentMessage ts={item.ts} continued={row.continued} copyText={item.text}><Reply id={item.id} text={item.text} ts={item.ts} /></AgentMessage>;
     case 'system': return <SystemLine item={item} />;
-    case 'turn': return <TurnFooter item={item} />;
+    case 'turn': return <TurnNotice item={item} />;
     case 'rotation': return <RotationDivider item={item} />;
     default: return null;
   }
@@ -108,14 +136,22 @@ function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
   );
 }
 
-/** Long plain text folded to its first lines with "Show all N lines". */
+/** Long plain text folded to its first lines with "Show all N lines". Expanding keeps its top in place. */
 function FoldedText({ text, color, size = 15, weight, mono: isMono }: { text: string; color: string; size?: number; weight?: '500'; mono?: boolean }) {
+  const { keepTop } = useContext(Ctx);
   const [open, setOpen] = useState(false);
+  const height = useRef(0);
+  const growing = useRef(false);
   const folded = foldText(text);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (growing.current) { growing.current = false; keepTop(h - height.current); }
+    height.current = h;
+  };
   return (
-    <View>
+    <View onLayout={onLayout}>
       <Text style={{ color, fontSize: size, lineHeight: Math.round(size * (isMono ? 1.5 : 1.6)), fontWeight: weight, letterSpacing: isMono ? 0 : size * 0.01, fontFamily: isMono ? mono : undefined }}>{folded && !open ? folded.head : text}</Text>
-      {folded && <Toggle open={open} onPress={() => setOpen(!open)} closed={`Show all ${folded.totalLines} lines`} />}
+      {folded && <Toggle open={open} onPress={() => { growing.current = !open; setOpen(!open); }} closed={`Show all ${folded.totalLines} lines`} />}
     </View>
   );
 }
@@ -132,19 +168,36 @@ function Toggle({ open, onPress, closed, opened = 'Show less' }: { open: boolean
 const FOLD_OVER = 520;   // px of rendered reply before it folds (desktop 440 at 14.5px; scaled to 16)
 const FOLDED_TO = 300;
 
-/** A finished reply. Long ones fold (measured on the rendered markdown), every one, the latest included. */
-function Reply({ text }: { text: string }) {
+/**
+ * A reply. Long ones that were already there when you opened the chat fold; one you watched stream in stays open,
+ * so it never collapses under you when it finishes. Expanding keeps the reply's top where it was.
+ */
+function Reply({ id, text, ts, streaming }: { id: string; text: string; ts?: number; streaming?: boolean }) {
+  const { openedAt, expanded, keepTop } = useContext(Ctx);
+  const [foldable] = useState(() => !streaming && !(ts && (ts > 1e12 ? ts : ts * 1000) >= openedAt));
   const [tall, setTall] = useState(false);
-  const [open, setOpen] = useState(false);
-  const onLayout = (e: LayoutChangeEvent) => { if (!tall && e.nativeEvent.layout.height > FOLD_OVER) setTall(true); };
+  const [open, setOpen] = useState(() => expanded.has(id));
+  const height = useRef(0);
+  const growing = useRef(false);
+  const onInner = (e: LayoutChangeEvent) => { if (foldable && !tall && e.nativeEvent.layout.height > FOLD_OVER) setTall(true); };
+  const onOuter = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (growing.current) { growing.current = false; keepTop(h - height.current); }
+    height.current = h;
+  };
+  const toggle = () => {
+    if (open) expanded.delete(id);
+    else { expanded.add(id); growing.current = true; }
+    setOpen(!open);
+  };
   const folded = tall && !open;
   return (
-    <View>
+    <View onLayout={onOuter}>
       <View style={folded ? { maxHeight: FOLDED_TO, overflow: 'hidden' } : undefined}>
-        <View onLayout={onLayout}><Markdown text={text} /></View>
+        <View onLayout={onInner}><Markdown text={text} /></View>
       </View>
       {folded && <Fade />}
-      {tall && <Toggle open={open} onPress={() => setOpen(!open)} closed="Show more" />}
+      {tall && <Toggle open={open} onPress={toggle} closed="Show more" />}
     </View>
   );
 }
@@ -160,120 +213,21 @@ function Fade() {
   );
 }
 
-/** An agent reply: name, role and time above, then the text (the desktop's indigo rule is left out on the phone). */
-function AgentMessage({ ts, copyText, children }: { ts?: number; copyText?: string; children: ReactNode }) {
+/** An agent reply: name, role and time above, then the text. Back-to-back replies share the first one's header. */
+function AgentMessage({ ts, copyText, continued, children }: { ts?: number; copyText?: string; continued?: boolean; children: ReactNode }) {
   const { name, role } = useContext(Ctx);
-  useTick(!!ts, 30_000);
+  useTick(!!ts && !continued, 30_000);
   return (
-    <Pressable onLongPress={copyText ? () => copy(copyText) : undefined} style={{ marginTop: 20, marginBottom: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 7 }}>
-        <Text style={{ color: C.primary, fontSize: 13.5, fontWeight: '500' }} numberOfLines={1}>{name}</Text>
-        {!!role && <Text style={{ color: C.dim, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>{role}</Text>}
-        {!!ts && ts > 1e12 && <Text style={{ marginLeft: 'auto', color: C.dim, fontSize: 11.5 }}>{timeAgo(ts)}</Text>}
-      </View>
-      <View>{children}</View>
-    </Pressable>
-  );
-}
-
-/** Consecutive tool calls on one line. While live: the current call; when done: "Ran 6 tools". */
-function ToolGroup({ items, live }: { items: ToolItem[]; live: boolean }) {
-  const [open, setOpen] = useState(false);
-  const running = items.filter((t) => t.status === 'running');
-  const errors = items.filter((t) => t.status === 'error').length;
-  const current = running.at(-1) ?? items.at(-1)!;
-  const showLive = live && running.length > 0;
-  return (
-    <View style={{ marginVertical: 2 }}>
-      <Pressable onPress={() => setOpen(!open)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, marginLeft: -6, paddingHorizontal: 6, borderRadius: 4, backgroundColor: pressed ? C.hover : 'transparent' })}>
-        <Feather name={open ? 'chevron-down' : 'chevron-right'} size={14} color={C.faint} />
-        {showLive ? (
-          <>
-            <ActivityIndicator size={12} color={C.working} />
-            <Text style={{ color: C.muted, fontSize: 12.5, fontFamily: mono }}>{current.tool}</Text>
-            <Text numberOfLines={1} style={{ flex: 1, color: C.faint, fontSize: 12, fontFamily: mono }}>{current.summary}</Text>
-          </>
-        ) : (
-          <>
-            <Text style={{ color: C.faint, fontSize: 12.5, fontFamily: mono }}>{items.length === 1 ? verbOf(current.tool) : `${items.length} tool calls`}</Text>
-            {items.length === 1 && <Text numberOfLines={1} style={{ flex: 1, color: C.faint, fontSize: 12, fontFamily: mono }}>{current.summary}</Text>}
-            {errors > 0 && <Text style={{ color: C.danger, fontSize: 12.5, fontFamily: mono }}>· {errors} failed</Text>}
-          </>
-        )}
-      </Pressable>
-      {/* Images stay visible even when the group is collapsed. */}
-      <ImageStrip images={items.flatMap((t) => t.images ?? [])} />
-      {open && (
-        <View style={{ marginLeft: 6, paddingLeft: 10, borderLeftWidth: HAIR, borderLeftColor: C.border }}>
-          {items.map((t) => <ToolRow key={t.id} item={t} />)}
+    <Pressable onLongPress={copyText ? () => copy(copyText) : undefined} style={{ marginTop: continued ? 4 : 20, marginBottom: 10 }}>
+      {!continued && (
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 7 }}>
+          <Text style={{ color: C.primary, fontSize: 13.5, fontWeight: '500' }} numberOfLines={1}>{name}</Text>
+          {!!role && <Text style={{ color: C.dim, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>{role}</Text>}
+          {!!ts && ts > 1e12 && <Text style={{ marginLeft: 'auto', color: C.dim, fontSize: 11.5 }}>{timeAgo(ts)}</Text>}
         </View>
       )}
-    </View>
-  );
-}
-
-/** Thumbnails of images a tool returned (screenshots etc.); tap for full size. */
-function ImageStrip({ images }: { images: { id: string }[] }) {
-  const { urlFor } = useContext(Ctx);
-  const [open, setOpen] = useState<string | null>(null);
-  if (!images.length) return null;
-  const openUrl = open ? urlFor(open) : null;
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4, paddingLeft: 20 }}>
-      {images.map((img) => {
-        const uri = urlFor(img.id);
-        if (!uri) return null;
-        return (
-          <Pressable key={img.id} onPress={() => setOpen(img.id)} accessibilityLabel="Open image">
-            <Image source={{ uri }} resizeMode="cover" style={{ width: 132, height: 92, borderRadius: 4, borderWidth: HAIR, borderColor: C.border, backgroundColor: C.inset }} />
-          </Pressable>
-        );
-      })}
-      <Modal visible={!!openUrl} transparent animationType="fade" onRequestClose={() => setOpen(null)}>
-        <Pressable onPress={() => setOpen(null)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center' }}>
-          {openUrl && <Image source={{ uri: openUrl }} resizeMode="contain" style={{ width: '100%', height: '85%' }} />}
-        </Pressable>
-      </Modal>
-    </ScrollView>
-  );
-}
-
-function ToolRow({ item }: { item: ToolItem }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View>
-      <Pressable onPress={() => setOpen(!open)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, paddingHorizontal: 4, borderRadius: 4, backgroundColor: pressed ? C.hover : 'transparent' })}>
-        <Text style={{ color: C.muted, fontSize: 12.5, fontFamily: mono }}>{item.tool}</Text>
-        <Text numberOfLines={1} style={{ flex: 1, color: C.faint, fontSize: 12, fontFamily: mono }}>{item.summary}</Text>
-        {item.durationMs != null && item.durationMs > 1500 && <Text style={{ color: C.dim, fontSize: 11.5, fontFamily: mono }}>{formatDuration(item.durationMs)}</Text>}
-        {item.status === 'running' ? <ActivityIndicator size={11} color={C.working} />
-          : <Feather name={item.status === 'error' ? 'alert-circle' : 'check'} size={13} color={item.status === 'error' ? C.danger : C.dim} />}
-      </Pressable>
-      {open && <ToolDetail item={item} />}
-    </View>
-  );
-}
-
-function ToolDetail({ item }: { item: ToolItem }) {
-  const i = item.input as Record<string, any>;
-  let input: string;
-  if (item.tool === 'Bash') input = `$ ${i.command}`;
-  else if (item.tool === 'Edit' && typeof i.old_string === 'string') input = `- ${i.old_string}\n+ ${i.new_string ?? ''}`;
-  else if (item.tool === 'Write' && typeof i.content === 'string') input = i.content;
-  else input = JSON.stringify(i, null, 2);
-  return (
-    <View style={{ gap: 6, marginBottom: 8 }}>
-      <Pre text={input} />
-      {!!item.result && item.tool !== 'Read' && <Pre text={item.result} error={item.status === 'error'} />}
-    </View>
-  );
-}
-
-function Pre({ text, error }: { text: string; error?: boolean }) {
-  return (
-    <View style={{ backgroundColor: C.inset, borderRadius: 3, borderWidth: HAIR, borderColor: error ? C.danger : C.border, paddingHorizontal: 10, paddingVertical: 8 }}>
-      <FoldedText text={text} color={error ? C.danger : C.muted} size={12} mono />
-    </View>
+      <View>{children}</View>
+    </Pressable>
   );
 }
 
@@ -286,14 +240,12 @@ function SystemLine({ item }: { item: Extract<FeedItem, { kind: 'system' }> }) {
   );
 }
 
-function TurnFooter({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
+/** Only turns that didn't finish normally show anything. */
+function TurnNotice({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, marginBottom: 12 }}>
-      <Text style={{ color: C.dim, fontSize: 11.5, fontFamily: mono }}>{formatDuration(item.durationMs)}</Text>
-      {item.costUsd > 0 && <Text style={{ color: C.dim, fontSize: 11.5, fontFamily: mono }}>· ${item.costUsd.toFixed(2)}</Text>}
-      {item.interrupted && <Text style={{ color: C.warning, fontSize: 11.5, fontFamily: mono }}>· stopped</Text>}
-      {item.isError && <Text style={{ color: C.danger, fontSize: 11.5, fontFamily: mono }}>· ended with error</Text>}
-    </View>
+    <Text style={{ color: item.isError ? C.danger : C.warning, fontSize: 12.5, marginTop: 4, marginBottom: 12 }}>
+      {item.isError ? 'Ended with an error' : 'Stopped'}
+    </Text>
   );
 }
 
@@ -313,15 +265,13 @@ function Dot({ delay }: { delay: number }) {
   return <Animated.View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: C.working, opacity }} />;
 }
 
-function Working({ agent, last }: { agent: Agent; last: Block | undefined }) {
+function Working({ agent, activity }: { agent: Agent; activity: string }) {
   useTick(true);
-  if (last?.type === 'draft') return null;
-  if (last?.type === 'tools' && last.items.some((t) => t.status === 'running')) return null;
   const elapsed = Date.now() - agent.lastActiveAt;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
       <View style={{ flexDirection: 'row', gap: 4 }}>{[0, 200, 400].map((d) => <Dot key={d} delay={d} />)}</View>
-      <Text style={{ color: C.dim, fontSize: 13 }}>{agent.status === 'starting' ? 'Starting…' : 'Thinking…'}</Text>
+      <Text style={{ color: C.dim, fontSize: 13 }}>{agent.status === 'starting' ? 'Starting…' : `${activity}…`}</Text>
       {elapsed > 3000 && <Text style={{ color: C.dim, fontSize: 13 }}>{formatDuration(Math.round(elapsed / 1000) * 1000)}</Text>}
     </View>
   );

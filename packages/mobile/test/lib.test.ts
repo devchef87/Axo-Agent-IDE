@@ -5,7 +5,7 @@ import type { FeedItem } from '@axo/protocol';
 
 (globalThis as any).__DEV__ = false;
 const { isAllowedUrl, parsePairing } = await import('../src/lib/pairing.ts');
-const { foldText, previewOf, senderOf, toBlocks } = await import('../src/lib/feed.ts');
+const { activityOf, foldText, previewOf, senderOf, toChat } = await import('../src/lib/feed.ts');
 
 test('only Tailscale addresses are allowed over http', () => {
   assert.ok(isAllowedUrl('http://100.101.102.103:31500'));
@@ -43,17 +43,27 @@ test('parsePairing rejects junk, wrong versions, empty lists and non-Tailscale U
 const base = { ts: 1 };
 const tool = (id: string, status: 'running' | 'ok' | 'error' = 'ok'): FeedItem => ({ ...base, id, kind: 'tool', tool: 'Bash', summary: 'ls', input: {}, status });
 
-test('toBlocks groups consecutive tools and appends drafts', () => {
+test('toChat keeps messages only, shares headers between back-to-back replies, keys drafts by item id', () => {
+  const turn = (id: string, extra = {}): FeedItem => ({ ...base, id, kind: 'turn', durationMs: 1000, costUsd: 0.5, interrupted: false, isError: false, ...extra } as FeedItem);
   const items: FeedItem[] = [
     { ...base, id: 'u1', kind: 'user', text: 'go', author: 'user' },
-    tool('t1'), tool('t2'),
-    { ...base, id: 'x1', kind: 'text', text: 'done' },
+    tool('t1'), { ...base, id: 'x1', kind: 'text', text: 'checking' },
+    tool('t2'), { ...base, id: 'x2', kind: 'text', text: 'done' },
+    turn('r1'),
+    { ...base, id: 'u2', kind: 'user', text: 'again', author: 'user' },
+    turn('r2', { interrupted: true }),
     tool('t3', 'running'),
   ];
-  const b = toBlocks(items, { 'm-0': 'stream' });
-  assert.deepEqual(b.map((x) => x.type), ['item', 'tools', 'item', 'tools', 'draft']);
-  assert.equal(b[1].type === 'tools' && b[1].items.length, 2);
-  assert.equal(b[4].id, 'd-m-0');
+  const rows = toChat(items, { 'm-0': 'stream', x2: 'stale draft' });
+  assert.deepEqual(rows.map((r) => r.id), ['u1', 'x1', 'x2', 'u2', 'r2', 'm-0']);
+  assert.deepEqual(rows.map((r) => r.continued), [false, false, true, false, false, false]);
+  assert.equal(rows.at(-1)!.type, 'draft');
+});
+
+test('activityOf names the running tool in words', () => {
+  assert.equal(activityOf(undefined), 'Thinking');
+  assert.equal(activityOf('Bash'), 'Running a command');
+  assert.equal(activityOf('mcp__x__y'), 'Working');
 });
 
 test('foldText folds long text only', () => {
