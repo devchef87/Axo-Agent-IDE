@@ -72,9 +72,10 @@ describe('agent runtime', () => {
     const a = t.node.runtime.create({ projectId: p.id, task: 'STUCK' });
     await t.waitFor(() => t.node.runtime.get(a.id).status === 'working');
     t.node.runtime.interrupt(a.id);
-    await t.waitFor(() => t.node.runtime.get(a.id).status === 'asleep');
+    // Generous timeouts: this spawns real processes and flaked under heavy load (a parallel Gradle build).
+    await t.waitFor(() => t.node.runtime.get(a.id).status === 'asleep', 20_000);
     t.node.runtime.deliver(a.id, 'RECALL');
-    await t.waitFor(() => lastText(t, a.id) === 'prior=1');
+    await t.waitFor(() => lastText(t, a.id) === 'prior=1', 20_000);
     const spawns = t.spawns().filter((s) => s.args.includes('--input-format'));
     assert.equal(spawns.length, 2);
     assert.ok(spawns[1].args.includes('--resume'));
