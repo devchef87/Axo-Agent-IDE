@@ -34,3 +34,13 @@ export function formatBytes(n: number | null): string {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
+
+/** Split a sent message back into its text and attachment paths (the inverse of withAttachments). */
+export function parseAttachments(message: string): { text: string; paths: string[] } {
+  const m = message.match(/(?:^|\n\n)Attached files?:\n((?:- .+(?:\n|$))+)$/);
+  if (!m) return { text: message, paths: [] };
+  return { text: message.slice(0, m.index).trim(), paths: m[1].split('\n').filter(Boolean).map((l) => l.slice(2)) };
+}
+
+/** Local previews of images this phone uploaded, by server path, so a sent message can show its photos. */
+export const sentPreviews = new Map<string, string>();

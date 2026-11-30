@@ -122,7 +122,7 @@ function Button({ label, onPress, primary, disabled }: { label: string; onPress:
   return (
     <Pressable onPress={onPress} disabled={disabled}
       style={({ pressed }) => ({
-        height: 48, borderRadius: 4, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1,
+        height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1,
         backgroundColor: primary ? (pressed ? C.accentHover : C.accent) : pressed ? C.controlHover : C.control,
       })}>
       <Text style={{ color: primary ? C.accentFg : C.secondary, fontSize: 15.5, fontWeight: '500' }}>{label}</Text>

@@ -10,11 +10,10 @@ import { Composer } from './src/components/composer.tsx';
 import { Drawer } from './src/components/drawer.tsx';
 import { PairScreen } from './src/components/pair-screen.tsx';
 import { CreateSheet, type CreateTarget } from './src/components/create.tsx';
-import { confirmDeleteAgent } from './src/components/actions.ts';
 import { DialogHost } from './src/components/dialog.tsx';
-import { STATUS_LABEL, StatusDot } from './src/components/ui.tsx';
+import { STATUS_LABEL } from './src/components/ui.tsx';
 import { C, HAIR } from './src/theme.ts';
-import { Feather } from '@expo/vector-icons';
+import { MaterialIcons } from '@expo/vector-icons';
 
 export default function App() {
   return (
@@ -75,32 +74,28 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <View style={{ paddingTop: insets.top, backgroundColor: C.bg, borderBottomWidth: HAIR, borderBottomColor: C.borderSubtle }}>
-        <View style={{ height: 58, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 }}>
-          <Pressable onPress={() => { Keyboard.dismiss(); setDrawer(true); }} hitSlop={8} accessibilityLabel="Open menu"
-            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : undefined })}>
-            <Feather name="menu" size={21} color={C.secondary} />
-          </Pressable>
-          {agent ? (
-            <View style={{ flex: 1, marginLeft: 6 }}>
-              <Text style={{ color: C.primary, fontSize: 16.5, lineHeight: 21, fontWeight: '500' }} numberOfLines={1}>{agent.name}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                <StatusDot status={agent.status} size={6} />
-                <Text style={{ color: C.dim, fontSize: 12.5, lineHeight: 16 }} numberOfLines={1}>
-                  {offline ? `${node?.name} · ${node?.status === 'connecting' ? 'reconnecting…' : 'offline'}` : `${STATUS_LABEL[agent.status]} · ${node?.name}`}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <Text style={{ flex: 1, marginLeft: 6, color: C.primary, fontSize: 16.5, fontWeight: '700' }}>Axo</Text>
-          )}
-          {agent && selected && !offline && (
-            <Pressable onPress={() => confirmDeleteAgent(selected.nodeKey, agent)} hitSlop={8} accessibilityLabel={`Delete ${agent.name}`}
-              style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : undefined })}>
-              <Feather name="trash-2" size={18} color={C.dim} />
-            </Pressable>
-          )}
+      {/* Header: same colour as the page, no divider or shadow. Menu left, new chat right, name centred. */}
+      <View style={{ paddingTop: insets.top, backgroundColor: C.bg }}>
+        <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 }}>
+          <IconButton icon="menu" label="Open menu" onPress={() => { Keyboard.dismiss(); setDrawer(true); }} />
+          <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 8 }}>
+            <Text style={{ color: C.primary, fontSize: 17, lineHeight: 22, fontWeight: '600' }} numberOfLines={1}>{agent?.name ?? 'Axo'}</Text>
+            {agent && node && (
+              <Text style={{ color: C.muted, fontSize: 12, lineHeight: 15 }} numberOfLines={1}>
+                {offline ? node.name : `${STATUS_LABEL[agent.status]} · ${node.name}`}
+              </Text>
+            )}
+          </View>
+          {agent && selected && !offline
+            ? <IconButton icon="edit-square" label="New agent" onPress={() => setCreate({ kind: 'agent', nodeKey: selected.nodeKey, projectId: agent.projectId, teamId: agent.teamId })} />
+            : <View style={{ width: 48 }} />}
         </View>
+        {/* Only when something's wrong. */}
+        {selected && node && node.status !== 'online' && (
+          <Text style={{ textAlign: 'center', paddingVertical: 6, fontSize: 13, color: node.status === 'connecting' ? C.muted : C.danger }}>
+            {node.status === 'connecting' ? 'Reconnecting…' : node.status === 'unauthorized' ? 'Unpaired' : 'Offline'}
+          </Text>
+        )}
       </View>
 
       <View style={{ flex: 1 }}>
@@ -137,7 +132,7 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
           </>
         ) : (
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-            <Text style={{ color: C.faint, fontSize: 15, textAlign: 'center' }}>
+            <Text style={{ color: C.muted, fontSize: 15, textAlign: 'center' }}>
               {selected && node?.status !== 'online' ? `Waiting for ${node?.name ?? 'the server'}…` : 'Open the menu and pick an agent.'}
             </Text>
           </View>
@@ -150,3 +145,12 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
   );
 }
 
+
+function IconButton({ icon, label, onPress }: { icon: 'menu' | 'edit-square'; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={6} accessibilityLabel={label}
+      style={({ pressed }) => ({ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : undefined })}>
+      <MaterialIcons name={icon} size={24} color={C.muted} />
+    </Pressable>
+  );
+}

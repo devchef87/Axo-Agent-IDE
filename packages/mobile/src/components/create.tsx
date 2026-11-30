@@ -228,7 +228,7 @@ function Sheet({ title, onClose, action, onAction, busy, disabled, error, childr
       </KeyboardAwareScrollView>
       <View style={{ paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12 + insets.bottom, borderTopWidth: HAIR, borderTopColor: C.borderSubtle }}>
         <Pressable onPress={onAction} disabled={busy || disabled}
-          style={({ pressed }) => ({ height: 48, borderRadius: 4, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1, backgroundColor: pressed ? C.accentHover : C.accent })}>
+          style={({ pressed }) => ({ height: 48, borderRadius: 24, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1, backgroundColor: pressed ? C.accentHover : C.accent })}>
           {busy && <ActivityIndicator size="small" color={C.accentFg} />}
           <Text style={{ color: C.accentFg, fontSize: 15.5, fontWeight: '500' }}>{action}</Text>
         </Pressable>
