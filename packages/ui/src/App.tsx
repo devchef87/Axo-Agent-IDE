@@ -100,7 +100,6 @@ function TitleBar() {
   return (
     <header className={cn('relative flex h-[44px] shrink-0 select-none items-center gap-4 border-b border-border bg-panel pr-3', mac ? 'drag pl-[88px]' : 'pl-4')}>
       <span className="text-[13px] font-semibold tracking-[-0.01em] text-primary">Axo</span>
-      <span className="min-w-0 flex-1 truncate text-center font-mono text-xs text-muted">{crumbs}</span>
       <nav role="tablist" aria-label="View" className="no-drag flex items-center gap-1.5">
         {VIEWS.map(({ id, label }) => (
           <button
@@ -117,6 +116,7 @@ function TitleBar() {
           </button>
         ))}
       </nav>
+      <span className="min-w-0 flex-1 truncate text-center font-mono text-xs text-muted">{crumbs}</span>
       <button
         onClick={() => setUi({ palette: true })}
         title="Search agents, projects and commands"
