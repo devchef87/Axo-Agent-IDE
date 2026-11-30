@@ -97,7 +97,7 @@ describe('palette', () => {
 });
 
 describe('accent presets', () => {
-  const ACCENTS = ['blue', 'cyan', 'green', 'orange', 'red', 'pink', 'white'];
+  const ACCENTS = ['blue', 'cyan', 'aqua', 'green', 'orange', 'red', 'pink', 'white'];
   it('every preset is defined for both themes, and the picker lists exactly these', () => {
     const lib = readFileSync(new URL('../src/lib/theme.ts', import.meta.url), 'utf8');
     for (const a of ACCENTS) {

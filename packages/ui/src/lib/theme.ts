@@ -6,11 +6,12 @@ import { bridge } from './bridge.ts';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 /** Accent colour preset (app.css [data-accent]). indigo is the default; white is mono (white in dark, black in light). */
-export type Accent = 'indigo' | 'blue' | 'cyan' | 'green' | 'orange' | 'red' | 'pink' | 'white';
+export type Accent = 'indigo' | 'blue' | 'cyan' | 'aqua' | 'green' | 'orange' | 'red' | 'pink' | 'white';
 export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
   { id: 'indigo', label: 'Indigo', swatch: '#5446FA' },
   { id: 'blue', label: 'Blue', swatch: '#2563EB' },
   { id: 'cyan', label: 'Cyan', swatch: '#0E7490' },
+  { id: 'aqua', label: 'Aqua', swatch: '#3AC2D0' },
   { id: 'green', label: 'Green', swatch: '#047857' },
   { id: 'orange', label: 'Orange', swatch: '#C2410C' },
   { id: 'red', label: 'Red', swatch: '#DC2626' },
