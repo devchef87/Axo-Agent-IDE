@@ -7,6 +7,7 @@ import { Button, cn, Field, inputCls, Modal } from './ui.tsx';
 
 const ROLES = ['fullstack', 'backend', 'frontend', 'devops', 'testing', 'research', 'docs'];
 export const MODELS = [
+  { id: 'claude-fable-5-1', label: 'Fable 5.1 (latest)' },
   { id: 'opus', label: 'Opus (latest)' },
   { id: 'sonnet', label: 'Sonnet (latest)' },
   { id: 'haiku', label: 'Haiku (latest)' },

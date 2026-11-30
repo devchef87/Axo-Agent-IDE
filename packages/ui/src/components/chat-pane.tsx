@@ -5,6 +5,7 @@ import { feedKey, useAgent, useAxo, useRefreshing, type Selection } from '../sto
 import { Feed } from './feed/feed.tsx';
 import { cn, IconButton, STATUS_LABEL, StatusDot, useDismiss } from './ui.tsx';
 import { uploadAttachments, withAttachments } from '../lib/attachments.ts';
+import { MODELS } from './dialogs.tsx';
 
 export function ChatPane({ sel, index = 0, focused = true, multi = false }: { sel: Selection; index?: number; focused?: boolean; multi?: boolean }) {
   const agent = useAgent(sel);
@@ -98,7 +99,8 @@ function Header({ agent, sel, subtitle, index, focused, multi }: { agent: Agent;
 /** The model, quietly, in the pane header. (No context or cost readouts: Claude Code manages its own
  *  context, and on a subscription there's no per-token cost to watch.) */
 function Readouts({ agent }: { agent: Agent; nodeKey: string }) {
-  return <span className="hidden shrink-0 font-mono text-2xs text-faint @2xl:inline">{agent.model}</span>;
+  const label = MODELS.find((m) => m.id === agent.model)?.label.replace(/\s*\(latest\)$/, '') ?? agent.model;
+  return <span className="hidden shrink-0 font-mono text-2xs text-faint @2xl:inline" title={agent.model}>{label}</span>;
 }
 
 function MenuItem({ icon: Icon, children, onClick, danger, disabled }: { icon: typeof Power; children: string; onClick: () => void; danger?: boolean; disabled?: boolean }) {
