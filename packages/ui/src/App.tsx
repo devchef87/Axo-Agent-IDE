@@ -204,12 +204,12 @@ function AccentPicker() {
       </button>
       {open && (
         <div role="radiogroup" aria-label="Accent colour"
-          className="absolute bottom-6 right-0 z-50 flex gap-1.5 rounded-[6px] border border-border bg-elevated p-2 shadow-[var(--shadow)]">
+          className="absolute bottom-7 right-0 z-50 flex gap-3 rounded-[8px] border border-border bg-elevated px-3 py-2.5 shadow-[var(--shadow)]">
           {ACCENTS.map((a) => (
             <button key={a.id} role="radio" aria-checked={accent === a.id} title={a.label}
               onClick={() => { setAccent(a.id); setOpen(false); }}
-              className={cn('h-5 w-5 rounded-full cursor-pointer ring-offset-2 ring-offset-[var(--elevated)] transition-transform hover:scale-110',
-                accent === a.id ? 'ring-2 ring-[var(--text-primary)]' : 'ring-1 ring-border')}
+              className={cn('h-5 w-5 shrink-0 rounded-full cursor-pointer transition-transform hover:scale-110',
+                accent === a.id ? 'outline outline-2 outline-offset-2 outline-[var(--text-primary)]' : 'ring-1 ring-inset ring-black/20')}
               style={{ background: a.swatch }} />
           ))}
         </div>

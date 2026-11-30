@@ -112,18 +112,18 @@
  * changes; surfaces and text stay. "indigo" is the default above (indigo in dark, black in light).
  * "white" is mono: white in dark, black in light. test/theme.test.ts checks every preset for contrast.
  */
-[data-theme="dark"][data-accent="blue"] { --accent: #2563EB; --accent-hover: #1D4ED8; --accent-fg: #ffffff; --accent-text: #60A5FA; --working: #60A5FA; }
+[data-theme="dark"][data-accent="blue"] { --accent: #2563EB; --accent-hover: #1D4ED8; --accent-fg: #ffffff; --accent-text: #4C8DFF; --working: #4C8DFF; }
 [data-theme="light"][data-accent="blue"] { --accent: #2563EB; --accent-hover: #1D4ED8; --accent-fg: #ffffff; --accent-text: #1D4ED8; --working: #2563EB; }
-[data-theme="dark"][data-accent="cyan"] { --accent: #0E7490; --accent-hover: #155E75; --accent-fg: #ffffff; --accent-text: #22D3EE; --working: #22D3EE; }
+[data-theme="dark"][data-accent="cyan"] { --accent: #0E7490; --accent-hover: #155E75; --accent-fg: #ffffff; --accent-text: #12C8E8; --working: #12C8E8; }
 [data-theme="light"][data-accent="cyan"] { --accent: #0E7490; --accent-hover: #155E75; --accent-fg: #ffffff; --accent-text: #0E7490; --working: #0E7490; }
-[data-theme="dark"][data-accent="green"] { --accent: #047857; --accent-hover: #065F46; --accent-fg: #ffffff; --accent-text: #34D399; --working: #34D399; }
+[data-theme="dark"][data-accent="green"] { --accent: #047857; --accent-hover: #065F46; --accent-fg: #ffffff; --accent-text: #22D37A; --working: #22D37A; }
 [data-theme="light"][data-accent="green"] { --accent: #047857; --accent-hover: #065F46; --accent-fg: #ffffff; --accent-text: #047857; --working: #047857; }
-[data-theme="dark"][data-accent="orange"] { --accent: #C2410C; --accent-hover: #9A3412; --accent-fg: #ffffff; --accent-text: #FB923C; --working: #FB923C; }
+[data-theme="dark"][data-accent="orange"] { --accent: #C2410C; --accent-hover: #9A3412; --accent-fg: #ffffff; --accent-text: #FF7A1A; --working: #FF7A1A; }
 [data-theme="light"][data-accent="orange"] { --accent: #C2410C; --accent-hover: #9A3412; --accent-fg: #ffffff; --accent-text: #C2410C; --working: #C2410C; }
-[data-theme="dark"][data-accent="red"] { --accent: #DC2626; --accent-hover: #B91C1C; --accent-fg: #ffffff; --accent-text: #F87171; --working: #F87171; }
+[data-theme="dark"][data-accent="red"] { --accent: #DC2626; --accent-hover: #B91C1C; --accent-fg: #ffffff; --accent-text: #FF5A5A; --working: #FF5A5A; }
 [data-theme="light"][data-accent="red"] { --accent: #DC2626; --accent-hover: #B91C1C; --accent-fg: #ffffff; --accent-text: #B91C1C; --working: #DC2626; }
-[data-theme="dark"][data-accent="pink"] { --accent: #BE185D; --accent-hover: #9D174D; --accent-fg: #ffffff; --accent-text: #F472B6; --working: #F472B6; }
-[data-theme="light"][data-accent="pink"] { --accent: #BE185D; --accent-hover: #9D174D; --accent-fg: #ffffff; --accent-text: #BE185D; --working: #BE185D; }
+[data-theme="dark"][data-accent="pink"] { --accent: #DB2777; --accent-hover: #BE185D; --accent-fg: #ffffff; --accent-text: #FF4FA3; --working: #FF4FA3; }
+[data-theme="light"][data-accent="pink"] { --accent: #DB2777; --accent-hover: #BE185D; --accent-fg: #ffffff; --accent-text: #BE185D; --working: #BE185D; }
 [data-theme="dark"][data-accent="white"] { --accent: #F2F2F2; --accent-hover: #FFFFFF; --accent-fg: #111318; --accent-text: #FFFFFF; --working: #E3E3E3; }
 [data-theme="light"][data-accent="white"] { --accent: #0a0a0a; --accent-hover: #000000; --accent-fg: #ffffff; --accent-text: #0a0a0a; --working: #0a0a0a; }
 
@@ -203,7 +203,7 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 0; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
-::selection { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+::selection { background: color-mix(in oklab, var(--accent) 45%, transparent); color: var(--text-primary); }
 
 /* Keyboard focus: visible ring for keyboard users only. */
 :focus-visible { outline: 1px solid var(--ring); outline-offset: 1px; }
@@ -246,18 +246,18 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex="-1
 .md-sec > :last-child { margin-bottom: 0; }
 .md p { margin: 0.6em 0; }
 .md h1, .md h2, .md h3, .md h4 { display: flex; align-items: center; gap: 6px; font-size: 1em; font-weight: 600; color: var(--text-body); line-height: 1.5; margin: 1em 0 0.45em; }
-.md h1::before, .md h2::before, .md h3::before, .md h4::before { content: ''; flex-shrink: 0; width: 4px; height: 14px; border-radius: 9999px; background: color-mix(in oklab, var(--accent) 45%, transparent); }
+.md h1::before, .md h2::before, .md h3::before, .md h4::before { content: ''; flex-shrink: 0; width: 4px; height: 14px; border-radius: 9999px; background: var(--accent-text); }
 .md ul, .md ol { margin: 0.6em 0; padding-left: 1.5em; }
 .md ul { list-style-type: '-  '; }
 .md ol { list-style: decimal; }
 .md li { margin: 0.3em 0; }
 .md li > ul, .md li > ol { margin: 0.3em 0; }
-.md ul > li::marker { color: color-mix(in oklab, var(--accent-text) 65%, transparent); }
+.md ul > li::marker { color: var(--accent-text); }
 .md ol > li::marker { color: var(--text-dim); font-family: var(--font-mono); font-size: 0.9em; }
 .md a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 2px; }
 .md a:hover { text-decoration-color: currentColor; }
 .md strong { color: inherit; font-weight: 600; }
-.md code { font-family: var(--font-mono); font-size: 0.85em; background: color-mix(in oklab, var(--accent) 12%, transparent); padding: 0.05em 0.35em; border-radius: 3px; color: var(--accent-text); }
+.md code { font-family: var(--font-mono); font-size: 0.85em; background: color-mix(in oklab, var(--accent) 20%, transparent); padding: 0.05em 0.35em; border-radius: 3px; color: var(--accent-text); }
 .md pre { background: var(--inset); border: 1px solid var(--border-subtle); border-radius: 3px; padding: 0.7em 0.9em; overflow-x: auto; margin: 0.9em 0; }
 .md pre code { background: none; padding: 0; font-size: 0.82em; line-height: 1.5; color: var(--text-body); }
 .md blockquote { border-left: 2px solid var(--border); padding-left: 0.8em; color: var(--text-body); margin: 0.75em 0; }

@@ -14,7 +14,7 @@ export const ACCENTS: { id: Accent; label: string; swatch: string }[] = [
   { id: 'green', label: 'Green', swatch: '#047857' },
   { id: 'orange', label: 'Orange', swatch: '#C2410C' },
   { id: 'red', label: 'Red', swatch: '#DC2626' },
-  { id: 'pink', label: 'Pink', swatch: '#BE185D' },
+  { id: 'pink', label: 'Pink', swatch: '#DB2777' },
   { id: 'white', label: 'White', swatch: '#F2F2F2' },
 ];
 const ACCENT_KEY = 'axo.accent';
