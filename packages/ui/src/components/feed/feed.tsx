@@ -1,11 +1,12 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { AlertTriangle, ChevronDown, ChevronUp, Info, OctagonAlert } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ChevronDown, ChevronRight, ChevronUp, Eye, Info, OctagonAlert } from 'lucide-react';
 import type { Agent, FeedItem } from '@axo/protocol';
 import type { FeedState } from '../../stores/store.ts';
 import { useTick } from './tool-group.tsx';
 import { currentActivity, isChatItem } from '../../lib/activity.ts';
+import { parseWatchMessage, type WatchTone } from '../../lib/watch-msg.ts';
 import { cn, formatDuration, REFRESH_REASON } from '../ui.tsx';
 import { Collapsible } from './collapsible.tsx';
 import { FeedContext, useFeedContext } from './feed-context.ts';
@@ -77,6 +78,8 @@ const BlockView = memo(function BlockView({ block, latest }: { block: Block; lat
 });
 
 function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
+  const notice = parseWatchMessage(item.text, item.author);
+  if (notice) return <WatchLine notice={notice} text={item.text} kind={item.author === 'schedule' ? 'schedule' : 'watch'} />;
   if (item.author === 'user') {
     // Yours: a bubble on the right, so the conversation doesn't read as one wall of text.
     return (
@@ -94,6 +97,34 @@ function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
       <div className="whitespace-pre-wrap break-words border-l border-border-strong pl-3 text-[13px] leading-relaxed text-secondary">
         <Collapsible as="div" text={item.text} />
       </div>
+    </div>
+  );
+}
+
+const WATCH_TONE: Record<WatchTone, string> = {
+  ok: 'text-faint', met: 'text-faint', scheduled: 'text-faint', failed: 'text-danger', timeout: 'text-warning', lost: 'text-warning',
+};
+
+/**
+ * A watch or schedule waking the agent. The message is for Claude, so the chat shows one quiet line
+ * (what fired and how it ended); the full text with the job's output opens on click.
+ */
+function WatchLine({ notice, text, kind }: { notice: ReturnType<typeof parseWatchMessage> & {}; text: string; kind: 'watch' | 'schedule' }) {
+  const [open, setOpen] = useState(false);
+  const Icon = kind === 'schedule' ? CalendarClock : Eye;
+  return (
+    <div className="my-3">
+      <button onClick={() => setOpen(!open)} aria-expanded={open}
+        className={cn('group flex max-w-full items-center gap-1.5 rounded px-1 -mx-1 text-[11.5px] hover:bg-hover cursor-pointer', WATCH_TONE[notice.tone])}>
+        <Icon size={12} className="shrink-0" />
+        <span className="shrink-0">{kind === 'schedule' ? 'Scheduled' : 'Watch'}</span>
+        <span className="truncate text-muted">{kind === 'schedule' ? notice.label : `"${notice.label}"`}</span>
+        {notice.detail && <span className="shrink-0">· {notice.detail}</span>}
+        <ChevronRight size={11} className={cn('shrink-0 opacity-0 transition group-hover:opacity-100', open && 'rotate-90 opacity-100')} />
+      </button>
+      {open && (
+        <pre className="mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-[5px] bg-inset px-3 py-2 font-mono text-2xs leading-relaxed text-muted">{text}</pre>
+      )}
     </div>
   );
 }
