@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, Columns2, FolderPlus, Pencil, Plus, RefreshCw, Settings2, Square, Trash2, UsersRound } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, Columns2, FolderPlus, Pencil, Plus, RefreshCw, Search, Settings2, Square, Trash2, UsersRound, X } from 'lucide-react';
 import type { Agent, Project, Team } from '@axo/protocol';
 import { focusedSel, useAxo, useRefreshing, type NodeView } from '../stores/store.ts';
 import { sameSel } from '../lib/layout.ts';
@@ -9,12 +9,14 @@ import { cn, ConnDot, ContextMenu, IconButton, StatusDot } from './ui.tsx';
 import { groupByTeam } from '../lib/team-groups.ts';
 import { ResizeHandle, usePanelWidth } from './resize.tsx';
 import { ServersSidebarEntry } from './servers/sidebar-entry.tsx';
+import { fuzzyFilter } from '../lib/fuzzy.ts';
 
 export function Sidebar() {
   const nodeOrder = useAxo((s) => s.nodeOrder);
   const nodes = useAxo((s) => s.nodes);
   const list = useRef<HTMLDivElement>(null);
   const size = usePanelWidth('sidebar', 232, 150, 480);
+  const [query, setQuery] = useState('');
 
   // Arrow keys move between rows, Right/Left expand/collapse or go to the parent,
   // Home/End jump, letters jump to the next matching name. Enter opens (⌘Enter: split).
@@ -37,13 +39,84 @@ export function Sidebar() {
   return (
     <aside style={{ width: size.width }} className="relative flex h-full shrink-0 flex-col border-r border-border-subtle bg-panel">
       <ResizeHandle edge="right" width={size.width} onResize={size.set} onReset={size.reset} label="Resize sidebar" />
+      <AgentSearch query={query} setQuery={setQuery} />
+      {query.trim() ? <AgentResults query={query.trim()} onDone={() => setQuery('')} /> : (
       <div ref={list} id="axo-sidebar" aria-label="Servers, projects and agents" onKeyDown={onKeyDown} className="flex-1 overflow-y-auto px-1.5 py-1.5">
         {/* A server that's down with nothing cached stays out of the way; the status bar shows its state. */}
         {nodeOrder.filter((k) => nodes[k].status === 'online' || nodes[k].status === 'unauthorized' || nodes[k].projects.length > 0)
           .map((k) => <NodeSection key={k} node={nodes[k]} />)}
       </div>
+      )}
       <ServersSidebarEntry />
     </aside>
+  );
+}
+
+/** Filter box at the top of the sidebar. ↓ moves into the results, Enter opens the first, Esc clears. */
+function AgentSearch({ query, setQuery }: { query: string; setQuery: (q: string) => void }) {
+  return (
+    <div className="shrink-0 px-2 pb-1 pt-2">
+      <label className="flex h-7 items-center gap-2 rounded-[5px] bg-inset px-2 text-xs text-faint focus-within:ring-1 focus-within:ring-[var(--ring)]">
+        <Search size={12} strokeWidth={1.75} className="shrink-0" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') { setQuery(''); (e.target as HTMLInputElement).blur(); }
+            else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+              const first = document.querySelector<HTMLElement>('#axo-agent-results [data-result]');
+              if (!first) return;
+              e.preventDefault();
+              if (e.key === 'Enter') first.click(); else first.focus();
+            }
+          }}
+          placeholder="Search agents"
+          aria-label="Search agents"
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent text-xs text-primary outline-none placeholder:text-faint"
+        />
+        {query && <button aria-label="Clear search" onClick={() => setQuery('')} className="shrink-0 hover:text-primary cursor-pointer"><X size={12} /></button>}
+      </label>
+    </div>
+  );
+}
+
+/** Matching agents across every server, flat: name, then team and server. Click opens (⌘-click: split). */
+function AgentResults({ query, onDone }: { query: string; onDone: () => void }) {
+  const nodes = useAxo((s) => s.nodes);
+  const order = useAxo((s) => s.nodeOrder);
+  const select = useAxo((s) => s.select);
+  const openInSplit = useAxo((s) => s.openInSplit);
+  const multi = order.length > 1;
+  const all = order.flatMap((k) => nodes[k].agents.map((a) => ({
+    nodeKey: k, agent: a, team: nodes[k].teams.find((t) => t.id === a.teamId)?.name ?? '', server: nodes[k].name,
+  })));
+  const hits = fuzzyFilter(all, query, (x) => `${x.agent.name} ${x.agent.role} ${x.team} ${x.server}`);
+  const open = (x: (typeof all)[number], split: boolean) => { (split ? openInSplit : select)({ nodeKey: x.nodeKey, agentId: x.agent.id }); onDone(); };
+  return (
+    <div id="axo-agent-results" role="listbox" aria-label="Matching agents" className="flex-1 overflow-y-auto px-1.5 py-1">
+      {hits.length === 0 && <p className="px-2 py-4 text-center text-xs text-faint">No agents match “{query}”.</p>}
+      {hits.map((x, i) => (
+        <button
+          key={`${x.nodeKey}:${x.agent.id}`}
+          data-result
+          role="option"
+          aria-selected={false}
+          onClick={(e) => open(x, e.metaKey || e.ctrlKey)}
+          onKeyDown={(e) => {
+            const rows = [...document.querySelectorAll<HTMLElement>('#axo-agent-results [data-result]')];
+            if (e.key === 'ArrowDown') { e.preventDefault(); rows[i + 1]?.focus(); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); (rows[i - 1] ?? document.querySelector<HTMLElement>('input[aria-label="Search agents"]'))?.focus(); }
+            else if (e.key === 'Escape') onDone();
+          }}
+          className="flex min-h-[30px] w-full items-center gap-2 rounded-[5px] px-2 text-left hover:bg-hover focus:bg-hover focus:outline-none cursor-pointer"
+        >
+          <StatusDot status={x.agent.status} />
+          <span className="min-w-0 truncate text-xs text-primary">{x.agent.name}</span>
+          <span className="ml-auto min-w-0 shrink truncate text-2xs text-faint">{[x.team, multi ? x.server : null].filter(Boolean).join(' · ')}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
