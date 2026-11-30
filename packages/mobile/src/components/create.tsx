@@ -13,7 +13,7 @@ import { Text, TextInput } from './text.tsx';
 // same fields, same requests (POST /teams, POST /agents), laid out as full-screen sheets with tap targets.
 
 const ROLES = ['fullstack', 'backend', 'frontend', 'devops', 'testing', 'research', 'docs'];
-const MODELS = [{ id: 'claude-fable-5-1', label: 'Fable 5.1' }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }];
+const MODELS = [{ id: 'claude-fable-5-2', label: 'Fable 5.2' }, { id: 'claude-fable-5-1', label: 'Fable 5.1' }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }];
 const TEAM_MODES: { mode: TeamMode; label: string; hint: string }[] = [
   { mode: 'worktree', label: 'Own branch', hint: 'Its own worktree on branch axo/<team>; merge when done.' },
   { mode: 'shared', label: 'Main checkout', hint: 'Works directly in the project folder.' },

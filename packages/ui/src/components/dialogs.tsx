@@ -7,7 +7,8 @@ import { Button, cn, Field, inputCls, Modal } from './ui.tsx';
 
 const ROLES = ['fullstack', 'backend', 'frontend', 'devops', 'testing', 'research', 'docs'];
 export const MODELS = [
-  { id: 'claude-fable-5-1', label: 'Fable 5.1 (latest)' },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2 (latest)' }, // needs Claude Code ≥ 2.1.290 on the server
+  { id: 'claude-fable-5-1', label: 'Fable 5.1' },
   { id: 'opus', label: 'Opus (latest)' },
   { id: 'sonnet', label: 'Sonnet (latest)' },
   { id: 'haiku', label: 'Haiku (latest)' },
