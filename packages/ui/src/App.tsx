@@ -99,9 +99,9 @@ function TitleBar() {
   });
   return (
     <header className={cn('relative flex h-[44px] shrink-0 select-none items-center gap-4 border-b border-border bg-panel pr-3', mac ? 'drag pl-[88px]' : 'pl-4')}>
-      {/* Logo and view tabs share one baseline (same size, no boxes), so they read as one row. Nudged 1px
-          down: centred as a box, the text's optical centre sits ~1pt above the traffic lights (centre y=22). */}
-      <div className="flex translate-y-px items-baseline gap-4">
+      {/* Logo and view tabs share one baseline (same size, no boxes), so they read as one row. Nudged 1.5px down
+          so the text's optical centre lands on the traffic lights' centre (measured from a retina screenshot). */}
+      <div className="flex translate-y-[1.5px] items-baseline gap-4">
       <span className="text-[12.5px] font-semibold leading-none tracking-[-0.01em] text-primary">Axo</span>
       <nav role="tablist" aria-label="View" className="no-drag flex items-baseline gap-3.5">
         {VIEWS.map(({ id, label }) => (

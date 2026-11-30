@@ -123,7 +123,8 @@ async function createWindow(): Promise<void> {
     backgroundColor: initialBackground(),
     // 44px title bar in the renderer (px, not rem); 12px traffic lights centred in it: y = (44 - 12) / 2.
     titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
-    trafficLightPosition: { x: 16, y: 16 },
+    // macOS draws the buttons ~14pt tall: y=15 puts their centre on the 44px header's centre (22pt).
+    trafficLightPosition: { x: 16, y: 15 },
     show: false,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
