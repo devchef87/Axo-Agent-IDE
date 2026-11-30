@@ -53,7 +53,7 @@ export function Drawer({ open, onClose, onPair, onCreate }: { open: boolean; onC
       </Animated.View>
       <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: WIDTH, backgroundColor: C.panel, transform: [{ translateX: x }], paddingTop: insets.top }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, height: 54 }}>
-          <Text style={{ flex: 1, color: C.primary, fontSize: 18, fontWeight: '700' }}>Axo</Text>
+          <Text style={{ flex: 1, color: C.primary, fontSize: 18, fontWeight: '600' }}>Axo</Text>
           <Pressable onPress={() => setMenu(!menu)} hitSlop={6} accessibilityLabel="New agent or team" accessibilityState={{ expanded: menu }}
             style={({ pressed }) => ({ width: 44, height: 44, marginRight: -10, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed || menu ? C.hover : undefined })}>
             <Feather name={menu ? 'x' : 'plus'} size={21} color={C.secondary} />

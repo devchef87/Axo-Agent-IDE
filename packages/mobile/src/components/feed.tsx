@@ -1,104 +1,181 @@
-import { createContext, memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, FlatList, Pressable, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { Text } from './text.tsx';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, Animated, Easing, FlatList, Image, Linking, Modal, Pressable, ScrollView, View,
+  type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
+import { Feather, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import type { Agent, FeedItem } from '@axo/protocol';
 import type { FeedState } from '../lib/store.ts';
-import { activityOf, foldText, formatDuration, senderOf, timeAgo, toChat, type ChatRow } from '../lib/feed.ts';
-import { C, HAIR, mono, TYPE } from '../theme.ts';
-import { Feather } from '@expo/vector-icons';
+import { activityOf, foldText, greeting, linksIn, senderOf, toChat, type ChatRow } from '../lib/feed.ts';
+import { parseAttachments, sentPreviews } from '../lib/attachments.ts';
+import { C, TYPE } from '../theme.ts';
+import { Text } from './text.tsx';
 import { Markdown } from './markdown.tsx';
-import { REFRESH_REASON, usePulse, useTick } from './ui.tsx';
+import { showSheet } from './dialog.tsx';
+import { REFRESH_REASON } from './ui.tsx';
 
 /**
- * The chat: messages only (no tool calls, no turn stats). An inverted FlatList, so it opens at the newest message.
- * Scrolling is yours: at the bottom it follows a streaming reply; scrolled up, nothing moves under you
- * (maintainVisibleContentPosition compensates for content growing below).
+ * The chat, read like a document: your messages in bubbles, the agent's answers as plain full-width text.
+ * No tool calls, no stats.
+ *
+ * Scrolling is yours. Opening a chat starts at the latest message. When you send, your message slides to the top
+ * of the screen (blank space is added below it so it can get there) and the answer grows underneath; the page never
+ * follows the stream. A ↓ button appears when you're more than 300pt from the end.
  */
-interface FeedCtx {
-  name: string; role: string;
-  /** Replies at or after this were watched arriving, so they never auto-fold. */
-  openedAt: number;
-  /** Replies you expanded, kept across FlatList recycling. */
-  expanded: Set<string>;
-  /** Scroll so content that just grew by `dy` keeps its top where it was. */
-  keepTop: (dy: number) => void;
-}
-const Ctx = createContext<FeedCtx>({ name: '', role: '', openedAt: 0, expanded: new Set(), keepTop: () => {} });
+const TOP = 8;          // gap above your message once it has slid to the top
+const JUMP_AT = 300;
+
+interface FeedCtx { selectText: (text: string) => void }
+const Ctx = createContext<FeedCtx>({ selectText: () => {} });
 
 type Row = ChatRow | { type: 'working'; id: string };
 const WORKING: Row = { type: 'working', id: '__working' };
+const isYou = (r: Row) => r.type === 'item' && r.item.kind === 'user' && senderOf(r.item.author) === 'you';
 
 export function Feed({ feed, agent, onLoadOlder, bottomInset = 0 }: { feed: FeedState; agent: Agent; onLoadOlder: () => void; bottomInset?: number }) {
   const list = useRef<FlatList<Row>>(null);
-  const offset = useRef(0);
-  const [openedAt] = useState(Date.now);
-  const [expanded] = useState(() => new Set<string>());
-  const keepTop = useCallback((dy: number) => {
-    // Inverted: a larger offset scrolls toward older messages, which moves what's on screen down.
-    if (dy > 0) list.current?.scrollToOffset({ offset: offset.current + dy, animated: false });
-  }, []);
-  const ctx = useMemo<FeedCtx>(() => ({ name: agent.name, role: agent.role, openedAt, expanded, keepTop }), [agent.name, agent.role, openedAt, expanded, keepTop]);
   const rows = useMemo(() => toChat(feed.items, feed.drafts), [feed.items, feed.drafts]);
   const working = agent.status === 'working' || agent.status === 'starting';
-  const streaming = rows.at(-1)?.type === 'draft';
-  const data = useMemo<Row[]>(() => {
-    const r: Row[] = rows.slice().reverse();
-    return working && !streaming ? [WORKING, ...r] : r;
-  }, [rows, working, streaming]);
+  const last = rows.at(-1);
+  const showWorking = working && last?.type !== 'draft';
+  const data = useMemo<Row[]>(() => (showWorking ? [...rows, WORKING] : rows), [rows, showWorking]);
   const tool = useMemo(() => feed.items.findLast((i) => i.kind === 'tool' && i.status === 'running'), [feed.items]);
-  const activity = activityOf(tool?.kind === 'tool' ? tool.tool : undefined);
+  const activity = agent.status === 'starting' ? 'Starting' : activityOf(tool?.kind === 'tool' ? tool.tool : undefined);
 
-  const render = useCallback(({ item }: { item: Row }) => (
-    item.type === 'working' ? <Working agent={agent} activity={activity} /> : <RowView row={item} />
-  ), [agent, activity]);
-  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; }, []);
+  // What was already here when the chat opened. A message of yours that isn't, you just sent.
+  const initial = useRef<Set<string> | null>(null);
+  if (feed.loaded && !initial.current) initial.current = new Set(rows.map((r) => r.id));
+  const anchorIdx = data.findLastIndex(isYou);
+  const anchor = anchorIdx >= 0 && !initial.current?.has(data[anchorIdx].id) ? data[anchorIdx].id : null;
+
+  // Heights of the rows from your new message down, to size the blank space under them.
+  const heights = useRef(new Map<string, number>()).current;
+  const tail = useRef(new Set<string>());
+  tail.current = new Set(anchor ? data.slice(anchorIdx).map((r) => r.id) : []);
+  const [, remeasure] = useState(0);
+  const measure = useCallback((id: string, h: number) => {
+    if (heights.get(id) === h) return;
+    heights.set(id, h);
+    if (tail.current.has(id)) remeasure((n) => n + 1);
+  }, [heights]);
+  const [viewH, setViewH] = useState(0);
+  const padBottom = bottomInset + 16;
+  const tailH = [...tail.current].reduce((s, id) => s + (heights.get(id) ?? 0), 0);
+  const spacer = anchor && viewH ? Math.max(0, viewH - TOP - padBottom - tailH) : 0;
+
+  // Scroll state, for the jump button and keyboard handling.
+  const pos = useRef({ y: 0, content: 0, view: 0 });
+  const [far, setFar] = useState(false);
+  const updateFar = useCallback(() => {
+    const { y, content, view } = pos.current;
+    setFar(content - y - view > JUMP_AT);
+  }, []);
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const n = e.nativeEvent;
+    pos.current = { y: n.contentOffset.y, content: n.contentSize.height, view: n.layoutMeasurement.height };
+    updateFar();
+  }, [updateFar]);
+
+  // Open at the latest message: keep pinning to the end while the first layout settles, until you touch it.
+  const [ready, setReady] = useState(false);
+  const settling = useRef(true);
+  useEffect(() => {
+    if (!feed.loaded) return;
+    const t = setTimeout(() => { settling.current = false; setReady(true); }, 700);
+    return () => clearTimeout(t);
+  }, [feed.loaded]);
+  const onContentSizeChange = useCallback((_: number, h: number) => {
+    pos.current.content = h;
+    if (settling.current) {
+      list.current?.scrollToEnd({ animated: false });
+      setReady(true);
+    }
+    updateFar();
+  }, [updateFar]);
+
+  // On send: once your message is measured and the space under it sized, slide it to the top.
+  const jumped = useRef<string | null>(null);
+  const anchorMeasured = !!anchor && heights.has(anchor);
+  useEffect(() => {
+    if (!anchor || !anchorMeasured || jumped.current === anchor) return;
+    jumped.current = anchor;
+    const t = setTimeout(() => list.current?.scrollToEnd({ animated: true }), 40);
+    return () => clearTimeout(t);
+  }, [anchor, anchorMeasured, spacer]);
+
+  // Keyboard or composer grew: if you were reading the end, keep the end in view.
+  const prevInset = useRef(bottomInset);
+  useEffect(() => {
+    const { y, content, view } = pos.current;
+    if (bottomInset > prevInset.current && content - y - view < 120) {
+      requestAnimationFrame(() => list.current?.scrollToEnd({ animated: true }));
+    }
+    prevInset.current = bottomInset;
+  }, [bottomInset]);
+
+  const [selecting, setSelecting] = useState<string | null>(null);
+  const ctx = useMemo<FeedCtx>(() => ({ selectText: setSelecting }), []);
+
+  // The answer still being written (after the last non-answer row) gets no copy/sources until the turn ends.
+  const openFrom = working ? data.findLastIndex((r) => r.type === 'item' && r.item.kind !== 'text' && r.item.kind !== 'thinking') + 1 : data.length;
+  const render = useCallback(({ item, index }: { item: Row; index: number }) => (
+    <View onLayout={(e: LayoutChangeEvent) => measure(item.id, e.nativeEvent.layout.height)}>
+      {item.type === 'working' ? <Working activity={activity} />
+        : <RowView row={item} settled={index < openFrom} />}
+    </View>
+  ), [measure, activity, openFrom]);
 
   if (!feed.loaded) {
     return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={C.dim} /></View>;
   }
-  if (!rows.length && !working) {
-    return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, paddingBottom: 32 + bottomInset }}>
-        <Text style={{ color: C.primary, fontSize: 16, fontWeight: '500', marginBottom: 4 }}>{agent.name} is ready.</Text>
-        <Text style={{ color: C.dim, fontSize: 14 }}>Send the first instruction below.</Text>
-      </View>
-    );
-  }
+  if (!rows.length && !working) return <Empty bottomInset={bottomInset} />;
   return (
     <Ctx.Provider value={ctx}>
-    <FlatList
-      ref={list}
-      inverted
-      data={data}
-      keyExtractor={(r) => r.id}
-      renderItem={render}
-      // Inverted, so paddingTop is the bottom: room for the floating composer.
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12 + bottomInset, paddingBottom: 12 }}
-      // Hold what you're reading still as replies stream in below it; within 40pt of the bottom, follow the stream.
-      maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 40 }}
-      onScroll={onScroll}
-      scrollEventThrottle={32}
-      ListFooterComponent={feed.loadingOlder ? <ActivityIndicator color={C.dim} style={{ marginVertical: 12 }} /> : undefined}
-      onEndReached={feed.hasMore ? onLoadOlder : undefined}
-      onEndReachedThreshold={0.5}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      initialNumToRender={12}
-      maxToRenderPerBatch={8}
-      windowSize={11}
-    />
+      <View style={{ flex: 1 }} onLayout={(e) => setViewH(e.nativeEvent.layout.height)}>
+        <FlatList
+          ref={list}
+          style={{ opacity: ready ? 1 : 0 }}
+          data={data}
+          keyExtractor={(r) => r.id}
+          renderItem={render}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: TOP, paddingBottom: padBottom }}
+          ListFooterComponent={<View style={{ height: spacer }} />}
+          ListHeaderComponent={feed.loadingOlder ? <ActivityIndicator color={C.dim} style={{ marginVertical: 12 }} /> : undefined}
+          // Older pages load above without moving what you're reading.
+          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          onStartReached={ready && feed.hasMore ? onLoadOlder : undefined}
+          onStartReachedThreshold={0.5}
+          onScroll={onScroll}
+          onScrollBeginDrag={() => { settling.current = false; }}
+          onContentSizeChange={onContentSizeChange}
+          scrollEventThrottle={32}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          initialNumToRender={Math.max(20, data.length)}
+          maxToRenderPerBatch={10}
+          windowSize={21}
+        />
+        <JumpButton visible={far} bottom={bottomInset + 10} onPress={() => list.current?.scrollToEnd({ animated: true })} />
+      </View>
+      <SelectText text={selecting} onClose={() => setSelecting(null)} />
     </Ctx.Provider>
   );
 }
 
-const RowView = memo(function RowView({ row }: { row: ChatRow }) {
-  if (row.type === 'draft') return <AgentMessage continued={row.continued}><Reply id={row.id} text={row.text} streaming /></AgentMessage>;
+const RowView = memo(function RowView({ row, settled }: { row: ChatRow; settled: boolean }) {
+  if (row.type === 'draft') {
+    return row.thinking
+      ? <Thinking text={row.text} live continued={row.continued} />
+      : <Answer text={row.text} continued={row.continued} />;
+  }
   const item = row.item;
   switch (item.kind) {
     case 'user': return <UserMessage item={item} />;
-    case 'text': return <AgentMessage ts={item.ts} continued={row.continued} copyText={item.text}><Reply id={item.id} text={item.text} ts={item.ts} /></AgentMessage>;
+    case 'text': return <Answer text={item.text} continued={row.continued} answer={settled ? row.answer : undefined} />;
+    case 'thinking': return <Thinking text={item.text} continued={row.continued} />;
     case 'system': return <SystemLine item={item} />;
     case 'turn': return <TurnNotice item={item} />;
     case 'rotation': return <RotationDivider item={item} />;
@@ -111,139 +188,254 @@ function copy(text: string) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 }
 
+/** Long-press: Copy or Select text. Messages aren't selectable inline. */
+function useLongPress(text: string) {
+  const { selectText } = useContext(Ctx);
+  return () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    showSheet([
+      { label: 'Copy', icon: 'copy', onPress: () => copy(text) },
+      { label: 'Select text', icon: 'type', onPress: () => selectText(text) },
+    ]);
+  };
+}
+
 function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
   const who = senderOf(item.author);
+  const onLongPress = useLongPress(item.text);
   if (who === 'you') {
-    // Yours: a bubble on the right, so the conversation doesn't read as one wall of text.
+    const { text, paths } = parseAttachments(item.text);
     return (
-      <View style={{ alignItems: 'flex-end', marginTop: 22, marginBottom: 10 }}>
-        <Pressable onLongPress={() => copy(item.text)} style={{ maxWidth: '82%', backgroundColor: C.control, borderRadius: 8, borderBottomRightRadius: 3, paddingHorizontal: 14, paddingVertical: 9 }}>
-          <FoldedText text={item.text} color={C.primary} size={TYPE.bubble} weight="500" />
-        </Pressable>
+      <View style={{ alignItems: 'flex-end', marginLeft: 56, marginTop: 20, marginBottom: 4 }}>
+        {paths.length > 0 && <SentFiles paths={paths} />}
+        {!!text && (
+          <Pressable onLongPress={onLongPress} style={{ backgroundColor: C.control, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 }}>
+            <FoldedText text={text} color={C.primary} size={TYPE.bubble} lineHeight={TYPE.bubbleLine} />
+          </Pressable>
+        )}
       </View>
     );
   }
-  // A watch result, an Axo notice, or another agent (InnerChat): left, labelled, with a rule.
+  // A watch result, an Axo notice, or another agent (InnerChat): no bubble, a quiet label.
   const label = who === 'watch' ? 'Watch' : who === 'axo' ? 'Axo' : item.author;
-  const rule = who === 'watch' ? C.warning : C.borderStrong;
   return (
-    <Pressable onLongPress={() => copy(item.text)} style={{ marginTop: 22, marginBottom: 10 }}>
-      <Text style={{ color: C.faint, fontSize: 11, fontWeight: '600', letterSpacing: 0.66, textTransform: 'uppercase', marginBottom: 5 }}>{label}</Text>
-      <View style={{ borderLeftWidth: HAIR, borderLeftColor: rule, paddingLeft: 12 }}>
-        <FoldedText text={item.text} color={C.secondary} size={14.5} />
-      </View>
+    <Pressable onLongPress={onLongPress} style={{ marginTop: 20, marginBottom: 4 }}>
+      <Text style={{ color: who === 'watch' ? C.warning : C.dim, fontSize: 12, fontWeight: '500', marginBottom: 4 }}>{label}</Text>
+      <FoldedText text={item.text} color={C.muted} size={15} lineHeight={22} />
     </Pressable>
   );
 }
 
-/** Long plain text folded to its first lines with "Show all N lines". Expanding keeps its top in place. */
-function FoldedText({ text, color, size = 15, weight, mono: isMono }: { text: string; color: string; size?: number; weight?: '500'; mono?: boolean }) {
-  const { keepTop } = useContext(Ctx);
+/** Attachments above your bubble: photos you sent from this phone as thumbnails, anything else by name. */
+function SentFiles({ paths }: { paths: string[] }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6, marginBottom: 6 }}>
+      {paths.map((p) => {
+        const uri = sentPreviews.get(p);
+        return uri ? (
+          <Image key={p} source={{ uri }} style={{ width: 120, height: 120, borderRadius: 14, backgroundColor: C.control }} />
+        ) : (
+          <View key={p} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 240, borderRadius: 14, backgroundColor: C.control, paddingHorizontal: 12, paddingVertical: 9 }}>
+            <Feather name="file" size={15} color={C.muted} />
+            <Text style={{ color: C.primary, fontSize: 14, flexShrink: 1 }} numberOfLines={1}>{p.split('/').at(-1)}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Long plain text (a pasted log, say) folded to its first lines with "Show all N lines". */
+function FoldedText({ text, color, size, lineHeight }: { text: string; color: string; size: number; lineHeight: number }) {
   const [open, setOpen] = useState(false);
-  const height = useRef(0);
-  const growing = useRef(false);
   const folded = foldText(text);
-  const onLayout = (e: LayoutChangeEvent) => {
-    const h = e.nativeEvent.layout.height;
-    if (growing.current) { growing.current = false; keepTop(h - height.current); }
-    height.current = h;
-  };
   return (
-    <View onLayout={onLayout}>
-      <Text style={{ color, fontSize: size, lineHeight: Math.round(size * (isMono ? 1.5 : 1.6)), fontWeight: weight, letterSpacing: isMono ? 0 : size * 0.01, fontFamily: isMono ? mono : undefined }}>{folded && !open ? folded.head : text}</Text>
-      {folded && <Toggle open={open} onPress={() => { growing.current = !open; setOpen(!open); }} closed={`Show all ${folded.totalLines} lines`} />}
+    <View>
+      <Text style={{ color, fontSize: size, lineHeight }}>{folded && !open ? folded.head : text}</Text>
+      {folded && (
+        <Pressable onPress={() => setOpen(!open)} hitSlop={10} style={{ marginTop: 6 }}>
+          <Text style={{ color: C.muted, fontSize: 13, fontWeight: '500' }}>{open ? 'Show less' : `Show all ${folded.totalLines} lines`}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
-function Toggle({ open, onPress, closed, opened = 'Show less' }: { open: boolean; onPress: () => void; closed: string; opened?: string }) {
+/** An answer: plain full-width markdown. The answer's last reply, once finished, gets copy and sources below it. */
+function Answer({ text, continued, answer }: { text: string; continued: boolean; answer?: string }) {
+  const onLongPress = useLongPress(text);
   return (
-    <Pressable onPress={onPress} hitSlop={10} style={({ pressed }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, marginLeft: -6, paddingHorizontal: 6, height: 32, borderRadius: 4, backgroundColor: pressed ? C.hover : 'transparent' })}>
-      <Feather name={open ? 'chevron-up' : 'chevron-down'} size={13} color={C.secondary} />
-      <Text style={{ color: C.secondary, fontSize: 12.5, fontWeight: '500' }}>{open ? opened : closed}</Text>
-    </Pressable>
-  );
-}
-
-const FOLD_OVER = 520;   // px of rendered reply before it folds (desktop 440 at 14.5px; scaled to 16)
-const FOLDED_TO = 300;
-
-/**
- * A reply. Long ones that were already there when you opened the chat fold; one you watched stream in stays open,
- * so it never collapses under you when it finishes. Expanding keeps the reply's top where it was.
- */
-function Reply({ id, text, ts, streaming }: { id: string; text: string; ts?: number; streaming?: boolean }) {
-  const { openedAt, expanded, keepTop } = useContext(Ctx);
-  const [foldable] = useState(() => !streaming && !(ts && (ts > 1e12 ? ts : ts * 1000) >= openedAt));
-  const [tall, setTall] = useState(false);
-  const [open, setOpen] = useState(() => expanded.has(id));
-  const height = useRef(0);
-  const growing = useRef(false);
-  const onInner = (e: LayoutChangeEvent) => { if (foldable && !tall && e.nativeEvent.layout.height > FOLD_OVER) setTall(true); };
-  const onOuter = (e: LayoutChangeEvent) => {
-    const h = e.nativeEvent.layout.height;
-    if (growing.current) { growing.current = false; keepTop(h - height.current); }
-    height.current = h;
-  };
-  const toggle = () => {
-    if (open) expanded.delete(id);
-    else { expanded.add(id); growing.current = true; }
-    setOpen(!open);
-  };
-  const folded = tall && !open;
-  return (
-    <View onLayout={onOuter}>
-      <View style={folded ? { maxHeight: FOLDED_TO, overflow: 'hidden' } : undefined}>
-        <View onLayout={onInner}><Markdown text={text} /></View>
-      </View>
-      {folded && <Fade />}
-      {tall && <Toggle open={open} onPress={toggle} closed="Show more" />}
+    <View style={{ marginTop: continued ? 12 : 20 }}>
+      <Pressable onLongPress={onLongPress}>
+        <Markdown text={text} />
+      </Pressable>
+      {answer !== undefined && <AnswerActions text={answer} />}
     </View>
   );
 }
 
-/** Bottom fade on a folded reply: stacked bands of the body colour (no gradient library needed). */
-function Fade() {
+function AnswerActions({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const links = useMemo(() => linksIn(text), [text]);
+  const sources = () => showSheet(links.map((url) => ({
+    label: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60),
+    icon: 'external-link' as const,
+    onPress: () => void Linking.openURL(url).catch(() => {}),
+  })), 'Sources');
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 38, height: 56 }}>
-      {[0.0, 0.15, 0.3, 0.45, 0.6, 0.72, 0.84, 0.94].map((o, i) => (
-        <View key={i} style={{ flex: 1, backgroundColor: C.bg, opacity: o }} />
-      ))}
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginLeft: -8 }}>
+      <Pressable onPress={() => { copy(text); setCopied(true); }} hitSlop={6} accessibilityLabel="Copy answer"
+        style={({ pressed }) => ({ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : 'transparent' })}>
+        <MaterialIcons name={copied ? 'check' : 'content-copy'} size={18} color={C.dim} />
+      </Pressable>
+      {links.length > 0 && (
+        <Pressable onPress={sources} accessibilityLabel={`${links.length} sources`}
+          style={({ pressed }) => ({ height: 30, paddingHorizontal: 12, borderRadius: 15, borderWidth: 1, borderColor: C.border, justifyContent: 'center', backgroundColor: pressed ? C.hover : 'transparent' })}>
+          <Text style={{ color: C.muted, fontSize: 13, fontWeight: '500' }}>Sources · {links.length}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
-/** An agent reply: name, role and time above, then the text. Back-to-back replies share the first one's header. */
-function AgentMessage({ ts, copyText, continued, children }: { ts?: number; copyText?: string; continued?: boolean; children: ReactNode }) {
-  const { name, role } = useContext(Ctx);
-  useTick(!!ts && !continued, 30_000);
+/** Reasoning: one quiet folded row, "Thinking…" while it streams, "Thought process" after. */
+function Thinking({ text, live, continued }: { text: string; live?: boolean; continued: boolean }) {
+  const [open, setOpen] = useState(false);
+  const opacity = useBreath(!!live);
   return (
-    <Pressable onLongPress={copyText ? () => copy(copyText) : undefined} style={{ marginTop: continued ? 4 : 20, marginBottom: 10 }}>
-      {!continued && (
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 7 }}>
-          <Text style={{ color: C.primary, fontSize: 13.5, fontWeight: '500' }} numberOfLines={1}>{name}</Text>
-          {!!role && <Text style={{ color: C.dim, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>{role}</Text>}
-          {!!ts && ts > 1e12 && <Text style={{ marginLeft: 'auto', color: C.dim, fontSize: 11.5 }}>{timeAgo(ts)}</Text>}
+    <View style={{ marginTop: continued ? 10 : 20 }}>
+      <Pressable onPress={() => setOpen(!open)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 32 }}>
+        <Animated.Text style={{ color: C.muted, fontSize: 14, opacity }}>{live ? 'Thinking…' : 'Thought process'}</Animated.Text>
+        <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={18} color={C.muted} />
+      </Pressable>
+      {open && (
+        <View style={{ borderLeftWidth: 2, borderLeftColor: C.border, paddingLeft: 12, marginTop: 4 }}>
+          <Text style={{ color: C.dim, fontSize: 14, lineHeight: 21 }}>{text}</Text>
         </View>
       )}
-      <View>{children}</View>
-    </Pressable>
+    </View>
+  );
+}
+
+/** The status line's pulse: 55% ↔ 100% over 1.1 s. */
+function useBreath(active: boolean): Animated.Value {
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!active) { v.setValue(1); return; }
+    const ease = Easing.inOut(Easing.cubic);
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(v, { toValue: 0.55, duration: 550, easing: ease, useNativeDriver: true }),
+      Animated.timing(v, { toValue: 1, duration: 550, easing: ease, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [active, v]);
+  return v;
+}
+
+/** Before text arrives: the sparkle and one line saying what the agent is doing. The line is replaced, never stacked. */
+function Working({ activity }: { activity: string }) {
+  const opacity = useBreath(true);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20, minHeight: 28 }}>
+      <Sparkle />
+      <Animated.Text style={{ color: C.muted, fontSize: 15, opacity }}>{activity}…</Animated.Text>
+    </View>
+  );
+}
+
+/** Three four-point stars, each twinkling on its own rhythm. */
+function Sparkle() {
+  return (
+    <View style={{ width: 24, height: 24 }}>
+      <Star size={15} left={1} top={8} period={1300} />
+      <Star size={9} left={14} top={1} period={1700} delay={250} />
+      <Star size={6} left={17} top={14} period={1000} delay={500} />
+    </View>
+  );
+}
+
+function Star({ size, left, top, period, delay = 0 }: { size: number; left: number; top: number; period: number; delay?: number }) {
+  const v = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const ease = Easing.inOut(Easing.cubic);
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(v, { toValue: 0.35, duration: period / 2, easing: ease, useNativeDriver: true }),
+      Animated.timing(v, { toValue: 1, duration: period / 2, easing: ease, useNativeDriver: true }),
+    ]));
+    const t = setTimeout(() => loop.start(), delay);
+    return () => { clearTimeout(t); loop.stop(); };
+  }, [v, period, delay]);
+  const scale = v.interpolate({ inputRange: [0.35, 1], outputRange: [0.75, 1] });
+  return (
+    <Animated.View style={{ position: 'absolute', left, top, opacity: v, transform: [{ scale }] }}>
+      <MaterialCommunityIcons name="star-four-points" size={size} color={C.primary} />
+    </Animated.View>
+  );
+}
+
+function JumpButton({ visible, bottom, onPress }: { visible: boolean; bottom: number; onPress: () => void }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: visible ? 1 : 0, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [visible, v]);
+  return (
+    <Animated.View pointerEvents={visible ? 'auto' : 'none'}
+      style={{ position: 'absolute', bottom, alignSelf: 'center', opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+      <Pressable onPress={onPress} accessibilityLabel="Jump to latest"
+        style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.controlHover : C.tonal })}>
+        <MaterialIcons name="arrow-downward" size={20} color={C.tonalFg} />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function Empty({ bottomInset }: { bottomInset: number }) {
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, paddingBottom: 32 + bottomInset }}>
+      <Text style={{ color: C.muted, fontSize: 24, lineHeight: 32, fontWeight: '400', textAlign: 'center' }}>
+        {greeting()}{'\n'}What's on your mind?
+      </Text>
+    </View>
+  );
+}
+
+/** Full-screen, selectable copy of a message. */
+function SelectText({ text, onClose }: { text: string | null; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={text !== null} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: insets.top }}>
+        <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 }}>
+          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close"
+            style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : undefined })}>
+            <MaterialIcons name="close" size={22} color={C.muted} />
+          </Pressable>
+          <Text style={{ color: C.primary, fontSize: 17, fontWeight: '600', marginLeft: 6 }}>Select text</Text>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 + insets.bottom }}>
+          <Text selectable style={{ color: C.body, fontSize: TYPE.body, lineHeight: TYPE.bodyLine }}>{text}</Text>
+        </ScrollView>
+      </View>
+    </Modal>
   );
 }
 
 function SystemLine({ item }: { item: Extract<FeedItem, { kind: 'system' }> }) {
   const color = item.level === 'error' ? C.danger : item.level === 'warn' ? C.warning : C.dim;
-  return (
-    <View style={{ marginVertical: 6, paddingLeft: 12, borderLeftWidth: HAIR, borderLeftColor: item.level === 'info' ? 'transparent' : color }}>
-      <Text style={{ color, fontSize: 13, lineHeight: 20 }}>{item.text}</Text>
-    </View>
-  );
+  return <Text style={{ color, fontSize: 13, lineHeight: 19, marginTop: 14 }}>{item.text}</Text>;
 }
 
 /** Only turns that didn't finish normally show anything. */
 function TurnNotice({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
   return (
-    <Text style={{ color: item.isError ? C.danger : C.warning, fontSize: 12.5, marginTop: 4, marginBottom: 12 }}>
+    <Text style={{ color: item.isError ? C.danger : C.dim, fontSize: 13, marginTop: 10 }}>
       {item.isError ? 'Ended with an error' : 'Stopped'}
     </Text>
   );
@@ -252,27 +444,11 @@ function TurnNotice({ item }: { item: Extract<FeedItem, { kind: 'turn' }> }) {
 /** Context refresh. Deliberately quiet. */
 function RotationDivider({ item }: { item: Extract<FeedItem, { kind: 'rotation' }> }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 14 }}>
-      <View style={{ flex: 1, height: HAIR, backgroundColor: C.border }} />
-      <Text style={{ color: C.dim, fontSize: 11.5 }}>context refreshed · {REFRESH_REASON[item.reason] ?? item.reason}</Text>
-      <View style={{ flex: 1, height: HAIR, backgroundColor: C.border }} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 24, marginBottom: 4 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: C.borderSubtle }} />
+      <Text style={{ color: C.dim, fontSize: 12 }}>context refreshed · {REFRESH_REASON[item.reason] ?? item.reason}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: C.borderSubtle }} />
     </View>
   );
 }
 
-function Dot({ delay }: { delay: number }) {
-  const opacity = usePulse(true, delay);
-  return <Animated.View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: C.working, opacity }} />;
-}
-
-function Working({ agent, activity }: { agent: Agent; activity: string }) {
-  useTick(true);
-  const elapsed = Date.now() - agent.lastActiveAt;
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
-      <View style={{ flexDirection: 'row', gap: 4 }}>{[0, 200, 400].map((d) => <Dot key={d} delay={d} />)}</View>
-      <Text style={{ color: C.dim, fontSize: 13 }}>{agent.status === 'starting' ? 'Starting…' : `${activity}…`}</Text>
-      {elapsed > 3000 && <Text style={{ color: C.dim, fontSize: 13 }}>{formatDuration(Math.round(elapsed / 1000) * 1000)}</Text>}
-    </View>
-  );
-}

@@ -20,9 +20,11 @@ export interface NodeView {
   agents: Agent[];
 }
 
+export interface Draft { text: string; thinking?: boolean }
+
 export interface FeedState {
   items: FeedItem[];
-  drafts: Record<string, string>;   // streamed text by item id, until the final item lands
+  drafts: Record<string, Draft>;    // streamed text (and thinking) by item id, until the final item lands
   hasMore: boolean;
   loaded: boolean;
   loadingOlder: boolean;
@@ -138,8 +140,8 @@ export const useAxo = create<AxoState>((set, get) => {
         if (!get().feeds[fk]?.loaded) break; // not showing it; loads on open
         patchFeed(fk, (f) => {
           const drafts = { ...f.drafts };
-          if (ev.item.kind === 'text') {
-            // The final text supersedes streamed drafts for the same message.
+          if (ev.item.kind === 'text' || ev.item.kind === 'thinking') {
+            // The final item supersedes streamed drafts for the same message.
             const msg = ev.item.id.replace(/-\d+$/, '');
             for (const d of Object.keys(drafts)) if (d.startsWith(msg)) delete drafts[d];
           }
@@ -149,12 +151,13 @@ export const useAxo = create<AxoState>((set, get) => {
         break;
       }
       case 'agent:text-delta': {
-        if (ev.thinking) break; // reasoning stream: not shown on mobile (yet), and must not render as reply text
         const fk = feedKey(key, ev.agentId);
         if (!get().feeds[fk]?.loaded) break;
         patchFeed(fk, (f) => {
           if (f.items.some((i) => i.id === ev.itemId)) return {};
-          return { drafts: { ...f.drafts, [ev.itemId]: (f.drafts[ev.itemId] ?? '') + ev.text } };
+          // Thinking streams into its own folded row, never into reply text.
+          const prev = f.drafts[ev.itemId];
+          return { drafts: { ...f.drafts, [ev.itemId]: { text: (prev?.text ?? '') + ev.text, thinking: ev.thinking ?? prev?.thinking } } };
         });
         break;
       }

@@ -5,18 +5,21 @@ import type { Preview } from './store.ts';
 
 export type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 export type ChatRow =
-  | { type: 'item'; id: string; item: FeedItem; continued: boolean }
-  | { type: 'draft'; id: string; text: string; continued: boolean };
+  | { type: 'item'; id: string; item: FeedItem; continued: boolean; answer?: string }
+  | { type: 'draft'; id: string; text: string; thinking: boolean; continued: boolean; answer?: undefined };
+
+const inAnswer = (r: ChatRow | undefined) =>
+  r?.type === 'draft' || (r?.type === 'item' && (r.item.kind === 'text' || r.item.kind === 'thinking'));
 
 /**
  * The phone's chat is messages only: tool calls and turn stats (time, cost) are dropped, except a turn that was
- * stopped or failed. Replies back to back share one header (`continued`). A streamed draft keeps its item's id,
- * so the same row stays mounted when the final text lands instead of being swapped out.
+ * stopped or failed. Replies and thinking back to back form one answer: `continued` marks the rows after the first,
+ * and the answer's last reply carries the whole answer's text in `answer` (for its copy button and sources).
+ * A streamed draft keeps its item's id, so the same row stays mounted when the final text lands.
  */
-export function toChat(items: FeedItem[], drafts: Record<string, string>): ChatRow[] {
+export function toChat(items: FeedItem[], drafts: Record<string, { text: string; thinking?: boolean }>): ChatRow[] {
   const out: ChatRow[] = [];
-  const isReply = (r: ChatRow | undefined) => r?.type === 'draft' || (r?.type === 'item' && r.item.kind === 'text');
-  const push = (r: ChatRow) => { r.continued = isReply(r) && isReply(out.at(-1)); out.push(r); };
+  const push = (r: ChatRow) => { r.continued = inAnswer(r) && inAnswer(out.at(-1)); out.push(r); };
   const ids = new Set<string>();
   for (const item of items) {
     ids.add(item.id);
@@ -24,8 +27,30 @@ export function toChat(items: FeedItem[], drafts: Record<string, string>): ChatR
     if (item.kind === 'turn' && !item.interrupted && !item.isError) continue;
     push({ type: 'item', id: item.id, item, continued: false });
   }
-  for (const [id, text] of Object.entries(drafts)) if (!ids.has(id)) push({ type: 'draft', id, text, continued: false });
+  for (const [id, d] of Object.entries(drafts)) if (!ids.has(id)) push({ type: 'draft', id, text: d.text, thinking: !!d.thinking, continued: false });
+  // Close each answer: its last finished reply gets the answer's full text.
+  let texts: string[] = [];
+  let lastReply: ChatRow | null = null;
+  out.forEach((r, i) => {
+    if (r.type === 'item' && r.item.kind === 'text') { texts.push(r.item.text); lastReply = r; }
+    if (!inAnswer(out[i + 1])) {
+      if (lastReply && texts.length) (lastReply as Extract<ChatRow, { type: 'item' }>).answer = texts.join('\n\n');
+      texts = []; lastReply = null;
+    }
+  });
   return out;
+}
+
+/** Links an answer cites: markdown links and bare URLs, deduped, in order. */
+export function linksIn(text: string): string[] {
+  const seen = new Set<string>();
+  for (const m of text.matchAll(/\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g)) seen.add(m[1] ?? m[2]);
+  return [...seen];
+}
+
+/** Morning / afternoon / evening, for the empty chat. */
+export function greeting(hour = new Date().getHours()): string {
+  return hour < 5 ? 'Good evening.' : hour < 12 ? 'Good morning.' : hour < 18 ? 'Good afternoon.' : 'Good evening.';
 }
 
 /** What the agent is doing right now, in words, from the tool it's running. */

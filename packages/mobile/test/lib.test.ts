@@ -5,7 +5,7 @@ import type { FeedItem } from '@axo/protocol';
 
 (globalThis as any).__DEV__ = false;
 const { isAllowedUrl, parsePairing } = await import('../src/lib/pairing.ts');
-const { activityOf, foldText, previewOf, senderOf, toChat } = await import('../src/lib/feed.ts');
+const { activityOf, foldText, greeting, linksIn, previewOf, senderOf, toChat } = await import('../src/lib/feed.ts');
 
 test('only Tailscale addresses are allowed over http', () => {
   assert.ok(isAllowedUrl('http://100.101.102.103:31500'));
@@ -54,10 +54,22 @@ test('toChat keeps messages only, shares headers between back-to-back replies, k
     turn('r2', { interrupted: true }),
     tool('t3', 'running'),
   ];
-  const rows = toChat(items, { 'm-0': 'stream', x2: 'stale draft' });
-  assert.deepEqual(rows.map((r) => r.id), ['u1', 'x1', 'x2', 'u2', 'r2', 'm-0']);
-  assert.deepEqual(rows.map((r) => r.continued), [false, false, true, false, false, false]);
-  assert.equal(rows.at(-1)!.type, 'draft');
+  const rows = toChat(items, { 'th-0': { text: 'hmm', thinking: true }, 'm-0': { text: 'stream' }, x2: { text: 'stale draft' } });
+  assert.deepEqual(rows.map((r) => r.id), ['u1', 'x1', 'x2', 'u2', 'r2', 'th-0', 'm-0']);
+  assert.deepEqual(rows.map((r) => r.continued), [false, false, true, false, false, false, true]);
+  assert.deepEqual(rows.map((r) => r.answer), [undefined, undefined, 'checking\n\ndone', undefined, undefined, undefined, undefined]);
+  assert.equal(rows[5].type === 'draft' && rows[5].thinking, true);
+});
+
+test('linksIn finds markdown and bare links once each', () => {
+  assert.deepEqual(linksIn('See [docs](https://a.com/x) and https://b.org/y. Again https://a.com/x'), ['https://a.com/x', 'https://b.org/y']);
+  assert.deepEqual(linksIn('no links'), []);
+});
+
+test('greeting follows the time of day', () => {
+  assert.equal(greeting(8), 'Good morning.');
+  assert.equal(greeting(14), 'Good afternoon.');
+  assert.equal(greeting(21), 'Good evening.');
 });
 
 test('activityOf names the running tool in words', () => {
@@ -98,4 +110,11 @@ test('attachments: names for picked assets', () => {
   assert.equal(nameFor('content://x/y/z', null), 'file');
   assert.equal(formatBytes(2048), '2 KB');
   assert.equal(formatBytes(3.5 * 1024 * 1024), '3.5 MB');
+});
+
+test('parseAttachments inverts withAttachments', async () => {
+  const { parseAttachments, withAttachments } = await import('../src/lib/attachments.ts');
+  assert.deepEqual(parseAttachments(withAttachments('look', ['/a/x.png', '/a/y.pdf'])), { text: 'look', paths: ['/a/x.png', '/a/y.pdf'] });
+  assert.deepEqual(parseAttachments(withAttachments('', ['/a/x.png'])), { text: '', paths: ['/a/x.png'] });
+  assert.deepEqual(parseAttachments('plain'), { text: 'plain', paths: [] });
 });

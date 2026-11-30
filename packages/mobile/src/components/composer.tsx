@@ -1,18 +1,18 @@
 import { useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './text.tsx';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialIcons } from '@expo/vector-icons';
 import type { Agent } from '@axo/protocol';
-import { formatBytes, nameFor, withAttachments, type Attachment } from '../lib/attachments.ts';
-import { C, HAIR } from '../theme.ts';
+import { formatBytes, nameFor, sentPreviews, withAttachments, type Attachment } from '../lib/attachments.ts';
+import { C } from '../theme.ts';
+import { showSheet } from './dialog.tsx';
 
 /**
- * Floating composer (desktop tokens: inset surface, subtle focus border, indigo Send): attach, multiline input,
- * Send; while the agent works, Stop sits next to Send and Send queues.
+ * Floating pill composer: + (attach) on the left, a borderless 1–6 line field, and one round button on the right:
+ * send (arrow, disabled until there's something to send), or stop while the agent works and the field is empty.
  * Messages sent mid-turn are queued by the node and go in at the next turn boundary.
  * Attachments upload first, then their paths are appended to the message (like the desktop).
  */
@@ -25,11 +25,9 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Attachment[]>([]);
-  const [menu, setMenu] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
   const working = agent.status === 'working' || agent.status === 'starting';
   const canSend = (!!text.trim() || files.length > 0) && !sending && !disabled;
 
@@ -40,7 +38,6 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
   };
 
   const pickMedia = async (camera: boolean) => {
-    setMenu(false);
     try {
       if (camera) {
         const p = await ImagePicker.requestCameraPermissionsAsync();
@@ -61,7 +58,6 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
   };
 
   const pickFile = async () => {
-    setMenu(false);
     try {
       const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
       if (r.canceled) return;
@@ -82,6 +78,8 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
     setError(null);
     try {
       const paths = files.length ? await onUpload(files) : [];
+      // Photos keep their local preview, so your sent message can show them.
+      paths.forEach((p, i) => { if (files[i]?.image) sentPreviews.set(p, files[i].uri); });
       await onSend(withAttachments(text.trim(), paths));
       setText('');
       setFiles([]);
@@ -101,105 +99,87 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
     finally { setStopping(false); }
   };
 
+  const attach = () => showSheet([
+    { label: 'Camera', icon: 'camera', onPress: () => void pickMedia(true) },
+    { label: 'Photos', icon: 'image', onPress: () => void pickMedia(false) },
+    { label: 'Files', icon: 'file', onPress: () => void pickFile() },
+  ]);
+  const showStop = working && !canSend && !sending;
+
   return (
-    // Floats over the chat: no panel behind it, just the card (and a small chip above it).
-    <View pointerEvents="box-none" style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: 8 }}>
+    <View pointerEvents="box-none" style={{ paddingHorizontal: 12 }}>
       {(error || agent.queued > 0) && (
-        <View style={{ alignSelf: 'flex-start', marginBottom: 6, marginLeft: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 4, backgroundColor: C.control, ...FLOAT }}>
-          <Text style={{ color: error ? C.danger : C.secondary, fontSize: 12.5, fontWeight: '500' }} numberOfLines={2}>
+        <View style={{ alignSelf: 'center', marginBottom: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: C.inset }}>
+          <Text style={{ color: error ? C.danger : C.muted, fontSize: 13 }} numberOfLines={2}>
             {error ?? `${agent.queued} queued`}
           </Text>
         </View>
       )}
-      <View style={{ backgroundColor: C.inset, borderRadius: 10, borderWidth: 1, borderColor: focused ? C.controlHover : C.border, ...FLOAT }}>
+      <View style={{ backgroundColor: C.inset, borderRadius: 26, padding: 6 }}>
         {files.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ gap: 8, paddingHorizontal: 10, paddingTop: 10 }}>
-            {files.map((f) => <Chip key={f.id} file={f} onRemove={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} />)}
+            contentContainerStyle={{ gap: 8, paddingHorizontal: 6, paddingTop: 6, paddingBottom: 4 }}>
+            {files.map((f) => <Chip key={f.id} file={f} uploading={sending} onRemove={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))} />)}
           </ScrollView>
         )}
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
-          placeholder={disabled ? 'Server offline' : working ? `${agent.name} is working. Queue a follow-up…` : `Message ${agent.name}`}
-          placeholderTextColor={C.dim}
-          selectionColor={C.accent}
-          cursorColor={C.working}
-          multiline
-          editable={!disabled}
-          style={{ color: C.primary, fontSize: 16, minHeight: 46, maxHeight: 168, paddingHorizontal: 14, paddingTop: 13, paddingBottom: 6, fontWeight: '500' }}
-          textAlignVertical="top"
-        />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6, paddingBottom: 6 }}>
-          <Pressable onPress={() => setMenu(true)} disabled={disabled || sending} accessibilityLabel="Attach photos or files" hitSlop={4}
-            style={({ pressed }) => ({ height: 40, paddingHorizontal: 10, borderRadius: 4, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: pressed ? C.hover : 'transparent', opacity: disabled ? 0.5 : 1 })}>
-            <Feather name="paperclip" size={17} color={C.faint} />
-            <Text style={{ color: C.faint, fontSize: 14, fontWeight: '500' }}>Attach</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+          <Pressable onPress={attach} disabled={disabled || sending} accessibilityLabel="Attach photos or files"
+            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.hover : 'transparent', opacity: disabled ? 0.5 : 1 })}>
+            <MaterialIcons name="add" size={24} color={C.muted} />
           </Pressable>
-          <View style={{ flex: 1 }} />
-          {working && (
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder={disabled ? 'Server offline' : `Message ${agent.name}`}
+            placeholderTextColor={C.dim}
+            selectionColor="rgba(229,225,227,0.35)"
+            cursorColor={C.primary}
+            multiline
+            autoCapitalize="sentences"
+            editable={!disabled}
+            style={{ flex: 1, color: C.primary, fontSize: 16, lineHeight: 22, minHeight: 40, maxHeight: 6 * 22 + 18, paddingHorizontal: 8, paddingTop: 9, paddingBottom: 9 }}
+            textAlignVertical="center"
+          />
+          {showStop ? (
             <Pressable onPress={stop} disabled={stopping || disabled} accessibilityLabel="Stop"
-              style={({ pressed }) => ({ height: 40, paddingHorizontal: 14, borderRadius: 4, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: pressed ? C.danger : C.control, opacity: disabled ? 0.5 : 1 })}>
-              {({ pressed }) => (<>
-                {stopping ? <ActivityIndicator size="small" color={C.secondary} /> : <Feather name="square" size={14} color={pressed ? C.bg : C.secondary} />}
-                <Text style={{ color: pressed ? C.bg : C.secondary, fontSize: 14, fontWeight: '500' }}>Stop</Text>
-              </>)}
+              style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? C.accentHover : C.accent })}>
+              {stopping ? <ActivityIndicator size="small" color={C.accentFg} /> : <MaterialIcons name="stop" size={22} color={C.accentFg} />}
+            </Pressable>
+          ) : (
+            <Pressable onPress={send} disabled={!canSend} accessibilityLabel={working ? 'Queue' : 'Send'}
+              style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: canSend ? (pressed ? C.accentHover : C.accent) : C.sendOff })}>
+              {sending ? <ActivityIndicator size="small" color={C.accentFg} /> : <MaterialIcons name="arrow-upward" size={22} color={canSend ? C.accentFg : C.sendOffFg} />}
             </Pressable>
           )}
-          <Pressable onPress={send} disabled={!canSend} accessibilityLabel={working ? 'Queue' : 'Send'}
-            style={({ pressed }) => ({ height: 40, paddingHorizontal: 14, borderRadius: 4, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: canSend ? (pressed ? C.accentHover : C.accent) : C.control })}>
-            {sending ? <ActivityIndicator size="small" color={C.accentFg} /> : <Feather name="arrow-up" size={16} color={canSend ? C.accentFg : C.faint} />}
-            <Text style={{ color: canSend ? C.accentFg : C.faint, fontSize: 14, fontWeight: '500' }}>{working ? 'Queue' : 'Send'}</Text>
-          </Pressable>
         </View>
       </View>
-      <AttachMenu open={menu} onClose={() => setMenu(false)} onPhotos={() => void pickMedia(false)} onCamera={() => void pickMedia(true)} onFiles={() => void pickFile()} />
     </View>
   );
 }
 
-function Chip({ file, onRemove }: { file: Attachment; onRemove: () => void }) {
+function Chip({ file, uploading, onRemove }: { file: Attachment; uploading: boolean; onRemove: () => void }) {
   return (
-    <View style={{ position: 'relative' }}>
+    <View>
       {file.image ? (
-        <Image source={{ uri: file.uri }} style={{ width: 64, height: 64, borderRadius: 4, backgroundColor: C.control }} />
+        <Image source={{ uri: file.uri }} style={{ width: 60, height: 60, borderRadius: 14, backgroundColor: C.control }} />
       ) : (
-        <View style={{ width: 150, height: 64, borderRadius: 4, backgroundColor: C.control, padding: 9, justifyContent: 'center' }}>
+        <View style={{ width: 140, height: 60, borderRadius: 14, backgroundColor: C.control, paddingHorizontal: 10, justifyContent: 'center' }}>
           <Text style={{ color: C.primary, fontSize: 13 }} numberOfLines={2}>{file.name}</Text>
           {file.size != null && <Text style={{ color: C.dim, fontSize: 11.5, marginTop: 2 }}>{formatBytes(file.size)}</Text>}
         </View>
       )}
-      <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${file.name}`}
-        style={{ position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: C.controlHover, borderWidth: HAIR, borderColor: C.border, alignItems: 'center', justifyContent: 'center' }}>
-        <Feather name="x" size={13} color={C.primary} />
-      </Pressable>
+      {uploading && (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="small" color={C.primary} />
+        </View>
+      )}
+      {!uploading && (
+        <Pressable onPress={onRemove} hitSlop={8} accessibilityLabel={`Remove ${file.name}`}
+          style={{ position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center' }}>
+          <Feather name="x" size={12} color="#fff" />
+        </Pressable>
+      )}
     </View>
   );
 }
 
-/** Bottom sheet: Photos · Camera · Files. */
-function AttachMenu({ open, onClose, onPhotos, onCamera, onFiles }: { open: boolean; onClose: () => void; onPhotos: () => void; onCamera: () => void; onFiles: () => void }) {
-  const insets = useSafeAreaInsets();
-  const row = (label: string, hint: string, onPress: () => void) => (
-    <Pressable onPress={onPress} style={({ pressed }) => ({ paddingHorizontal: 20, paddingVertical: 14, backgroundColor: pressed ? C.hover : undefined })}>
-      <Text style={{ color: C.primary, fontSize: 16, fontWeight: '500' }}>{label}</Text>
-      <Text style={{ color: C.dim, fontSize: 13, marginTop: 2 }}>{hint}</Text>
-    </Pressable>
-  );
-  return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: C.overlay, justifyContent: 'flex-end' }}>
-        <Pressable onPress={() => {}} style={{ backgroundColor: C.elevated, borderTopLeftRadius: 10, borderTopRightRadius: 10, paddingTop: 8, paddingBottom: 8 + insets.bottom }}>
-          <View style={{ alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.control, marginBottom: 6 }} />
-          {row('Photos & videos', 'From your gallery', onPhotos)}
-          {row('Camera', 'Take a photo or video', onCamera)}
-          {row('Files', 'Documents, PDFs, anything', onFiles)}
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
-
-const FLOAT = { elevation: 10, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } } as const;

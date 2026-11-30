@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { Text } from './text.tsx';
-import { C, HAIR } from '../theme.ts';
+import { C } from '../theme.ts';
 
 // Themed replacements for Android's Alert.alert, which ignores the app theme. One host (<DialogHost/> in App)
 // renders whichever is open; callers use the imperative helpers below, the same shape as Alert.
@@ -43,7 +43,7 @@ export function DialogHost() {
       {open?.kind === 'dialog' && (
         <Pressable onPress={cancel} style={{ flex: 1, backgroundColor: C.overlay, justifyContent: 'center', padding: 28 }}>
           <Pressable onPress={() => {}} accessibilityRole="alert"
-            style={{ backgroundColor: C.elevated, borderRadius: 10, borderWidth: HAIR, borderColor: C.border, paddingTop: 20, paddingHorizontal: 20, paddingBottom: 12 }}>
+            style={{ backgroundColor: C.elevated, borderRadius: 28, paddingTop: 24, paddingHorizontal: 20, paddingBottom: 12 }}>
             <Text style={{ color: C.primary, fontSize: 17, lineHeight: 23, fontWeight: '500' }}>{open.title}</Text>
             {!!open.message && <Text style={{ color: C.muted, fontSize: 14.5, lineHeight: 21, marginTop: 8 }}>{open.message}</Text>}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
@@ -54,7 +54,7 @@ export function DialogHost() {
       )}
       {open?.kind === 'sheet' && (
         <Pressable onPress={close} style={{ flex: 1, backgroundColor: C.overlay, justifyContent: 'flex-end' }}>
-          <Pressable onPress={() => {}} style={{ backgroundColor: C.elevated, borderTopLeftRadius: 10, borderTopRightRadius: 10, paddingTop: 8, paddingBottom: 8 + insets.bottom }}>
+          <Pressable onPress={() => {}} style={{ backgroundColor: C.elevated, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 8, paddingBottom: 8 + insets.bottom }}>
             <View style={{ alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: C.control, marginBottom: 6 }} />
             {!!open.title && (
               <View style={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 10 }}>
@@ -82,7 +82,7 @@ function DialogBtn({ button, onPress }: { button: DialogButton; onPress: () => v
   return (
     <Pressable onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 40, minWidth: 72, paddingHorizontal: 16, borderRadius: 4, alignItems: 'center', justifyContent: 'center',
+        minHeight: 40, minWidth: 72, paddingHorizontal: 18, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
         backgroundColor: quiet ? (pressed ? C.hover : undefined) : danger ? (pressed ? '#d9776f' : C.danger) : pressed ? C.accentHover : C.accent,
       })}>
       <Text style={{ color: quiet ? C.secondary : danger ? '#1F2126' : C.accentFg, fontSize: 14.5, fontWeight: '500' }}>{button.text}</Text>
