@@ -7,6 +7,7 @@
 //   CRASH  → exits(1) mid-turn
 //   RECALL → replies with the number of prior user messages in this session
 //   SILENT → ends the turn without any assistant text
+//   AFTERMATH → after replying, starts a second turn on its own (like a background task finishing), no user message
 // Sessions persist in $FAKE_CLAUDE_DIR/<session>.json so --resume works across processes.
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -118,6 +119,16 @@ async function turn(text) {
   out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } } });
   out({ type: 'assistant', message: { id: `${id}b`, content: [{ type: 'text', text: reply }], usage } });
   out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 20, duration_api_ms: 10, num_turns: 1, session_id: sessionId, total_cost_usd: 0.001, usage });
+  if (/AFTERMATH/.test(text)) {
+    busy = { interrupt: () => {} };
+    await new Promise((r) => setTimeout(r, 300));
+    out({ type: 'assistant', message: { id: `${id}c`, content: [{ type: 'tool_use', id: `${id}t2`, name: 'Bash', input: { command: 'echo bg', description: 'Check the background job' } }], usage } });
+    await new Promise((r) => setTimeout(r, 600));
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `${id}t2`, content: 'bg' }] } });
+    out({ type: 'assistant', message: { id: `${id}d`, content: [{ type: 'text', text: 'background job finished' }], usage } });
+    out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 900, duration_api_ms: 50, num_turns: 1, session_id: sessionId, total_cost_usd: 0, usage });
+    busy = null;
+  }
 }
 
 rl.on('close', async () => {

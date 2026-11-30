@@ -494,12 +494,14 @@ export class AgentRuntime extends EventEmitter {
         break;
 
       case 'feed':
+        if (act.item.kind === 'tool' || act.item.kind === 'text' || act.item.kind === 'thinking') this.selfStartedTurn(a, live);
         if (act.item.kind === 'tool' && !live.toolStarts.has(act.item.id)) live.toolStarts.set(act.item.id, act.item.ts);
         if (act.item.kind === 'text') live.turnText.push(act.item.text);
         this.addFeed(a, act.item);
         break;
 
       case 'text-delta':
+        this.selfStartedTurn(a, live);
         this.bus.publish({ type: 'agent:text-delta', agentId: a.id, itemId: act.itemId, text: act.text, ...(act.thinking ? { thinking: true as const } : {}) });
         break;
 
@@ -536,6 +538,25 @@ export class AgentRuntime extends EventEmitter {
       default:
         break;
     }
+  }
+
+  /**
+   * Claude Code can start a turn on its own, with no message from us: a background task finishing, a
+   * sub-agent reporting back, a scheduled wake-up inside Claude. Work arriving while we think it's idle is
+   * such a turn: mark it working so the UI shows it, and its result closes it like any other.
+   */
+  private selfStartedTurn(a: Agent, live: Live): void {
+    if (live.turnActive || a.status !== 'idle') return;
+    live.turnActive = true;
+    live.turnStartedAt = Date.now();
+    live.turnText = [];
+    live.inflight = [];
+    live.interruptRequested = false;
+    this.clearIdle(a.id);
+    a.status = 'working';
+    a.lastActiveAt = Date.now();
+    this.store.saveAgent(a);
+    this.emitAgent(a);
   }
 
   private onTurnEnd(a: Agent, live: Live, act: Extract<Action, { type: 'turn-end' }>): void {

@@ -66,6 +66,22 @@ describe('agent runtime', () => {
     assert.equal(t.spawns().filter((s) => s.args.includes('--input-format')).length, 1);
   });
 
+  it('a turn Claude starts on its own (background task, sub-agent) shows as working, then ends normally', async () => {
+    t = await makeNode();
+    const p = t.node.projects.create(t.project);
+    const a = t.node.runtime.create({ projectId: p.id, task: 'AFTERMATH' });
+    await t.waitFor(() => lastText(t, a.id) === 'echo: AFTERMATH' && t.node.runtime.get(a.id).status === 'idle', 10_000);
+    // No message from us, yet the process works again: the agent must read as working.
+    await t.waitFor(() => t.node.runtime.get(a.id).status === 'working', 10_000);
+    assert.ok(t.node.runtime.isTurnActive(a.id));
+    await t.waitFor(() => lastText(t, a.id) === 'background job finished' && t.node.runtime.get(a.id).status === 'idle', 10_000);
+    // Both turns got a footer (the self-started result is no longer dropped as spurious).
+    assert.equal(t.feed(a.id).filter((i) => i.kind === 'turn').length, 2);
+    // And a message sent afterwards still works normally.
+    t.node.runtime.deliver(a.id, 'hello again');
+    await t.waitFor(() => lastText(t, a.id) === 'echo: hello again', 10_000);
+  });
+
   it('falls back to killing the process when an interrupt is ignored, then resumes', async () => {
     t = await makeNode({ interruptGraceMs: 200 });
     const p = t.node.projects.create(t.project);
