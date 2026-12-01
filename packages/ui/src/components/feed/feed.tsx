@@ -12,6 +12,8 @@ import { Collapsible } from './collapsible.tsx';
 import { FeedContext, useFeedContext } from './feed-context.ts';
 import { formatAgo } from '../../lib/agent-form.ts';
 import { splitSections } from '../../lib/sections.ts';
+import { parseAttachments } from '../../lib/attachments.ts';
+import { MessageAttachments } from './attachments.tsx';
 
 type Block =
   | { type: 'item'; item: FeedItem }
@@ -43,7 +45,7 @@ export function Feed({ feed, agent, nodeKey, onLoadOlder }: { feed: FeedState; a
     if (el.scrollTop < 40 && feed.hasMore) onLoadOlder();
   };
 
-  const ctx = useMemo(() => ({ nodeKey, agentId: agent.id, agentName: agent.name, role: agent.role }), [nodeKey, agent.id, agent.name, agent.role]);
+  const ctx = useMemo(() => ({ nodeKey, agentId: agent.id, agentName: agent.name, role: agent.role, projectId: agent.projectId, workdir: agent.workdir }), [nodeKey, agent.id, agent.name, agent.role, agent.projectId, agent.workdir]);
   return (
     <FeedContext.Provider value={ctx}>
     <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
@@ -78,15 +80,25 @@ const BlockView = memo(function BlockView({ block, latest }: { block: Block; lat
 });
 
 function UserMessage({ item }: { item: Extract<FeedItem, { kind: 'user' }> }) {
+  const ctx = useFeedContext();
   const notice = parseWatchMessage(item.text, item.author);
   if (notice) return <WatchLine notice={notice} text={item.text} kind={item.author === 'schedule' ? 'schedule' : 'watch'} />;
   if (item.author === 'user') {
     // Yours: a bubble on the right, so the conversation doesn't read as one wall of text.
+    // Attachments show as thumbnails above it (click to view) instead of a list of paths.
+    const { text, paths } = ctx ? parseAttachments(item.text) : { text: item.text, paths: [] };
     return (
-      <div className="animate-fade-in mb-3 mt-6 flex justify-end first:mt-0">
-        <div className="max-w-[min(70%,720px)] whitespace-pre-wrap break-words rounded-[8px] rounded-br-[3px] bg-control px-3.5 py-2 text-[13px] leading-relaxed text-primary">
-          <Collapsible as="div" text={item.text} />
-        </div>
+      <div className="animate-fade-in mb-3 mt-6 flex flex-col items-end gap-1.5 first:mt-0">
+        {paths.length > 0 && ctx && (
+          <div className="max-w-[min(70%,720px)]">
+            <MessageAttachments paths={paths} nodeKey={ctx.nodeKey} projectId={ctx.projectId} agentId={ctx.agentId} workdir={ctx.workdir} />
+          </div>
+        )}
+        {text && (
+          <div className="max-w-[min(70%,720px)] whitespace-pre-wrap break-words rounded-[8px] rounded-br-[3px] bg-control px-3.5 py-2 text-[13px] leading-relaxed text-primary">
+            <Collapsible as="div" text={text} />
+          </div>
+        )}
       </div>
     );
   }

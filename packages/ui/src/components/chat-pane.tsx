@@ -4,8 +4,11 @@ import type { Agent } from '@axo/protocol';
 import { feedKey, useAgent, useAxo, useRefreshing, type Selection } from '../stores/store.ts';
 import { Feed } from './feed/feed.tsx';
 import { cn, IconButton, STATUS_LABEL, StatusDot, useDismiss } from './ui.tsx';
-import { uploadAttachments, withAttachments } from '../lib/attachments.ts';
+import { relativeToWorkdir, uploadAttachments, withAttachments } from '../lib/attachments.ts';
+import { rawUrl } from '../stores/editor.ts';
 import { MODELS } from './dialogs.tsx';
+import { AttachmentTile, AttachmentViewer, type Viewable } from './feed/attachments.tsx';
+import { fileKind, type FileKind } from '../lib/editor-model.ts';
 
 export function ChatPane({ sel, index = 0, focused = true, multi = false }: { sel: Selection; index?: number; focused?: boolean; multi?: boolean }) {
   const agent = useAgent(sel);
@@ -115,7 +118,7 @@ const COMPOSER_MIN = 72;      // ~3 lines
 const COMPOSER_AUTO_MAX = 280;
 const HEIGHT_KEY = 'axo.composerHeight';
 
-interface Attachment { id: string; name: string; path: string | null; error?: string }
+interface Attachment { id: string; name: string; path: string | null; error?: string; kind: FileKind; preview?: string }
 
 function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; autoFocus: boolean }) {
   const client = useAxo((s) => s.client);
@@ -124,6 +127,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [viewing, setViewing] = useState<Viewable | null>(null);
   // Height set by dragging the top edge; null = grow with the text.
   const [manual, setManual] = useState<number | null>(() => { const v = Number(localStorage.getItem(HEIGHT_KEY)); return v >= COMPOSER_MIN ? v : null; });
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -142,11 +146,25 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
     el.style.height = Math.min(Math.max(el.scrollHeight, COMPOSER_MIN), COMPOSER_AUTO_MAX) + 'px';
   }, [text, manual]);
 
+  // pdf.js fetches its file, and the page's CSP doesn't allow fetching blob: URLs, so PDFs open from the node once uploaded.
+  const viewUrl = (f: Attachment): string | undefined => {
+    if (f.kind === 'text') return undefined;
+    if (f.kind !== 'pdf') return f.preview;
+    const rel = f.path ? relativeToWorkdir(agent.workdir, f.path) : null;
+    return rel ? rawUrl({ nodeKey: sel.nodeKey, projectId: agent.projectId, team: null, agent: agent.id }, rel) : undefined;
+  };
+  const remove = (id: string) => setFiles((cur) => cur.filter((x) => { if (x.id === id && x.preview) URL.revokeObjectURL(x.preview); return x.id !== id; }));
+
   const update = (v: string) => { setText(v); if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); };
 
   const attach = (list: File[]) => {
     if (!list.length) return;
-    const batch = list.map((f) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name: f.name || 'pasted image', path: null }));
+    const batch: Attachment[] = list.map((f) => {
+      const name = f.name || 'pasted image.png';
+      const kind = fileKind(name);
+      // A local preview straight away, before the upload finishes.
+      return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, path: null, kind, preview: kind === 'text' ? undefined : URL.createObjectURL(f) };
+    });
     setFiles((cur) => [...cur, ...batch]);
     uploadAttachments(client(sel.nodeKey), agent, list).then(
       (paths) => setFiles((cur) => cur.map((f) => { const i = batch.findIndex((b) => b.id === f.id); return i < 0 ? f : { ...f, path: paths[i] ?? null, error: paths[i] ? undefined : 'upload failed' }; })),
@@ -164,6 +182,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
     setError(null);
     try {
       await client(sel.nodeKey).post(`/agents/${agent.id}/message`, { text: body });
+      for (const f of kept) if (f.preview) URL.revokeObjectURL(f.preview);
     } catch (e: any) {
       update(t);
       setFiles(kept);
@@ -224,18 +243,15 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
           className="block w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] leading-relaxed text-primary placeholder:text-muted outline-none"
         />
         {files.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-3 pb-1.5">
+          <div className="flex flex-wrap gap-2 px-3 pb-1.5 pt-1">
             {files.map((f) => (
-              <span key={f.id} title={f.error ?? f.path ?? 'uploading…'}
-                className={cn('flex max-w-60 items-center gap-1.5 rounded bg-control py-0.5 pl-2 pr-1 text-xs', f.error ? 'text-danger' : 'text-primary')}>
-                {f.path || f.error ? <Paperclip size={11} className="shrink-0" /> : <Loader2 size={11} className="shrink-0 animate-spin" />}
-                <span className="truncate">{f.name}</span>
-                <button title="Remove" aria-label={`Remove ${f.name}`} onClick={() => setFiles((cur) => cur.filter((x) => x.id !== f.id))}
-                  className="flex h-4 w-4 items-center justify-center rounded text-muted hover:bg-hover hover:text-primary cursor-pointer"><X size={10} /></button>
-              </span>
+              <AttachmentTile key={f.id} kind={f.kind} url={f.preview} name={f.name} busy={!f.path && !f.error} error={f.error}
+                onOpen={viewUrl(f) ? () => setViewing({ kind: f.kind, url: viewUrl(f)!, name: f.name }) : undefined}
+                onRemove={() => remove(f.id)} />
             ))}
           </div>
         )}
+        <AttachmentViewer item={viewing} onClose={() => setViewing(null)} />
         <div className="flex items-center gap-2 px-2 pb-2 pt-1">
           <input ref={picker} type="file" multiple hidden onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ''; }} />
           <button
