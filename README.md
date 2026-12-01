@@ -4,6 +4,8 @@
 
 It is the platform Motovizion's products are built and operated on. One engineer directs the agents; Axo keeps them coordinated, keeps their context fresh, and keeps the reasoning behind each system written down as the work happens.
 
+![Axo: agents across a laptop and four servers in one window](docs/images/axo-fleet.png)
+
 > Proprietary. © Motovizion Inc. All rights reserved. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
@@ -94,6 +96,7 @@ packages/
   mobile/     Axo Mobile: Expo / React Native Android client.
 docs/
   ARCHITECTURE.md   design and behaviour of each subsystem
+  images/           screenshots
   MOBILE.md         mobile pairing, device tokens and network model
 scripts/merge.sh    merge a team branch into main only if tests and build pass
 scripts/third-party-notices.mjs   regenerate THIRD_PARTY_NOTICES.md from the lockfiles
