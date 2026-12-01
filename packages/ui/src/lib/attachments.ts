@@ -40,3 +40,19 @@ export async function uploadAttachments(client: NodeClient, agent: Agent, files:
   const root = agent.workdir.replace(/\/+$/, '');
   return res.uploaded.filter((u) => !u.path.endsWith('/.gitignore')).map((u) => `${root}/${u.path}`);
 }
+
+/** Split a sent message back into its text and attachment paths (the inverse of withAttachments). */
+export function parseAttachments(message: string): { text: string; paths: string[] } {
+  const m = message.match(/(?:^|\n\n)Attached files?:\n((?:- .+(?:\n|$))+)$/);
+  if (!m) return { text: message, paths: [] };
+  return { text: message.slice(0, m.index).trim(), paths: m[1].split('\n').filter(Boolean).map((l) => l.slice(2).trim()) };
+}
+
+/** An attachment's path relative to the agent's folder (what the file API wants), or null if it lives elsewhere. */
+export function relativeToWorkdir(workdir: string, path: string): string | null {
+  const root = workdir.replace(/\/+$/, '') + '/';
+  return path.startsWith(root) ? path.slice(root.length) : null;
+}
+
+/** "20261201-124212-Screenshot.png" → "Screenshot.png" (drop the upload timestamp). */
+export const displayName = (path: string) => (path.split('/').pop() ?? path).replace(/^\d{8}-\d{6}-/, '');
