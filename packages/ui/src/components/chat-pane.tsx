@@ -267,7 +267,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
               aria-label={working ? 'Queue' : 'Send'}
               disabled={(!text.trim() && !ready.length) || uploading}
               onClick={() => void send()}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover disabled:bg-control disabled:text-muted cursor-pointer disabled:cursor-default"
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-control text-primary hover:bg-accent/15 hover:text-accent disabled:bg-transparent disabled:text-faint cursor-pointer disabled:cursor-default"
             >
               <ArrowUp size={15} strokeWidth={2.25} />
             </button>
