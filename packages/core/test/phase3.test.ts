@@ -115,6 +115,32 @@ describe('rotation', () => {
     await t.waitFor(() => t.feed(a.id).some((i) => i.kind === 'text' && i.text === 'prior=1'));
   });
 
+  it('a failed automatic refresh is quiet, counts toward the cooldown, and two in a row pause it', async () => {
+    t = await makeNode({}, {}, { journalist: { debounceMs: 30 }, rotation: { cooldownMs: 0, maxAutoPerHour: 99 } });
+    rules(t, standard('FAIL: wrong task'));
+    const { a } = await idleAgent(t);
+    for (let i = 0; i < 2; i++) await assert.rejects(t.node.rotator.rotate(a.id, { reason: 'degraded', auto: true }), /did not pick up/);
+    const sys = t.feed(a.id).filter((i) => i.kind === 'system');
+    assert.ok(sys.every((i) => !(i as any).text.includes('refresh aborted')), 'no yellow warning for automatic attempts');
+    assert.equal(sys.filter((i) => (i as any).level === 'info' && /Skipped an automatic context refresh/.test((i as any).text)).length, 2);
+    assert.ok(t.events.some((e) => e.type === 'rotation:aborted' && (e as any).auto === true));
+    // Paused now: a third automatic attempt does nothing at all.
+    const started = t.events.filter((e) => e.type === 'rotation:started').length;
+    await t.node.rotator.rotate(a.id, { reason: 'degraded', auto: true });
+    assert.equal(t.events.filter((e) => e.type === 'rotation:started').length, started);
+    // A manual refresh still goes ahead (and still warns when it fails).
+    await assert.rejects(t.node.rotator.rotate(a.id, { reason: 'manual' }), /did not pick up/);
+    assert.ok(t.feed(a.id).some((i) => i.kind === 'system' && /refresh aborted/.test(i.text)));
+  });
+
+  it('context fullness alone no longer triggers an automatic refresh', async () => {
+    t = await makeNode({}, {}, { journalist: { debounceMs: 30 } });
+    const { a } = await idleAgent(t);
+    const ag = t.node.runtime.get(a.id);
+    ag.contextTokens = ag.contextWindow; ag.compactions = 5;
+    assert.equal(t.node.rotator.check(a.id), null);
+  });
+
   it('auto-rotates on the token ceiling using an interview of a forked session', async () => {
     t = await makeNode({}, {}, { journalist: { debounceMs: 30 }, rotation: { tokenCeiling: 1 } });
     rules(t, standard());

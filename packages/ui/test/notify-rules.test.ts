@@ -90,6 +90,8 @@ test('errors and aborted refreshes notify', () => {
   assert.equal(h.upsert({ status: 'error', lastError: 'claude exited 1' })!.title, 'backend-1 stopped with an error');
   const n = h.rules.handle('local', env({ type: 'rotation:aborted', agentId: 'a1', reason: 'state doc empty' }), h.ctx)!;
   assert.equal(n.title, 'Context refresh aborted: backend-1');
+  // An automatic attempt that didn't pan out is not worth interrupting you for.
+  assert.equal(h.rules.handle('local', env({ type: 'rotation:aborted', agentId: 'a1', reason: 'x', auto: true }), h.ctx), null);
 });
 
 test('lastQuestion only fires on a trailing question', () => {

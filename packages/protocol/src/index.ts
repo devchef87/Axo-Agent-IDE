@@ -111,7 +111,7 @@ export type NodeEvent =
   | { type: 'journalist:updated'; projectId: string; agentId: string | null; doc: 'state' | 'map' | 'decisions' }
   | { type: 'rotation:started'; agentId: string; reason: string }
   | { type: 'rotation:completed'; agentId: string; generation: number }
-  | { type: 'rotation:aborted'; agentId: string; reason: string }
+  | { type: 'rotation:aborted'; agentId: string; reason: string; auto?: boolean }
   | { type: 'files:changed'; projectId: string; root: string; paths: string[] } // files (Phase 4)
   | CoordinationEvent; // phase 2, defined below
 

@@ -26,7 +26,9 @@ export interface RotationConfig {
 }
 
 export const DEFAULT_ROTATION: RotationConfig = {
-  contextPct: 0.85,
+  // Off: Claude Code compacts its own context, and our context reading pins near 100% after a couple of
+  // compactions, so this fired constantly. Automatic refresh is for real trouble (degraded, ceiling).
+  contextPct: Number.POSITIVE_INFINITY,
   minCompactions: 2,
   tokenCeiling: 5_000_000,
   velocityTokens: 1_500_000,
@@ -36,6 +38,9 @@ export const DEFAULT_ROTATION: RotationConfig = {
   warmupTimeoutMs: 5 * 60_000,
   verify: true,
 };
+
+/** After two failed automatic refreshes in a row, leave the agent alone this long. */
+export const AUTO_PAUSE_MS = 6 * 3600_000;
 
 export type RotationReason = 'manual' | 'context' | 'ceiling' | 'velocity' | 'degraded' | 'requested';
 export type BriefMode = 'interview' | 'journalist';
@@ -68,6 +73,8 @@ export class Rotator {
   private readonly rotating = new Set<string>();
   private readonly autoLog = new Map<string, number[]>();
   private readonly lastRotation = new Map<string, number>();
+  private readonly autoFailures = new Map<string, number>(); // consecutive failed automatic refreshes
+  private readonly pausedUntil = new Map<string, number>();
   private readonly onTurn = (e: TurnEndEvent) => this.onTurnEnd(e);
 
   constructor(runtime: AgentRuntime, journalist: Journalist, headless: Headless, bus: EventBus, cfg: NodeConfig, rc: Partial<RotationConfig> = {}) {
@@ -125,6 +132,7 @@ export class Rotator {
     if (this.rotating.has(id)) throw new HttpError(409, 'a refresh is already in progress');
     if (opts.auto) {
       const now = Date.now();
+      if (now < (this.pausedUntil.get(id) ?? 0)) return;
       if (now - (this.lastRotation.get(id) ?? 0) < this.rc.cooldownMs) return;
       const log = (this.autoLog.get(id) ?? []).filter((t) => now - t < 3600_000);
       if (log.length >= this.rc.maxAutoPerHour) {
@@ -189,14 +197,26 @@ export class Rotator {
       this.runtime.release(id);
       held = false;
       this.lastRotation.set(id, Date.now());
+      this.autoFailures.delete(id);
       this.history.delete(id);
       this.bus.publish({ type: 'rotation:completed', agentId: id, generation: gen });
     } catch (e: any) {
       shadow?.kill('SIGTERM');
       if (held) this.runtime.release(id);
       const reason = e?.message ?? String(e);
-      try { this.runtime.postFeed(id, sys('warn', `Context refresh aborted: ${reason}. The agent continues in its current session.`)); } catch { /* agent deleted */ }
-      this.bus.publish({ type: 'rotation:aborted', agentId: id, reason });
+      if (opts.auto) {
+        // A failed attempt counts toward the cooldown too, and two in a row pause automatic refresh for a while:
+        // retrying every check just spends tokens. Nothing went wrong for the user, so it stays quiet.
+        const now = Date.now();
+        this.lastRotation.set(id, now);
+        const fails = (this.autoFailures.get(id) ?? 0) + 1;
+        this.autoFailures.set(id, fails);
+        if (fails >= 2) { this.pausedUntil.set(id, now + AUTO_PAUSE_MS); this.autoFailures.delete(id); }
+        try { this.runtime.postFeed(id, sys('info', `Skipped an automatic context refresh (the replacement didn't pass the check). The agent continues in its current session.`)); } catch { /* agent deleted */ }
+      } else {
+        try { this.runtime.postFeed(id, sys('warn', `Context refresh aborted: ${reason}. The agent continues in its current session.`)); } catch { /* agent deleted */ }
+      }
+      this.bus.publish({ type: 'rotation:aborted', agentId: id, reason, ...(opts.auto ? { auto: true } : {}) });
       throw e;
     } finally {
       this.rotating.delete(id);

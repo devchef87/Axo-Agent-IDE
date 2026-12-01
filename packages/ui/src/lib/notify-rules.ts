@@ -102,7 +102,7 @@ export class NotifyRules {
         };
       }
       case 'rotation:aborted': {
-        if (!fresh) return null;
+        if (!fresh || ev.auto) return null; // only a refresh you asked for is worth a notification
         const a = ctx.agent(ev.agentId);
         return { key: `rot:${nodeKey}:${ev.agentId}:${ev.seq}`, title: `Context refresh aborted${a ? `: ${a.name}` : ''}`, body: snippet(ev.reason), nodeKey, agentId: ev.agentId };
       }
