@@ -7,6 +7,9 @@ import { useAxo } from '../../stores/store.ts';
 import { MediaViewer } from '../editor/media-viewer.tsx';
 import { cn, IconButton, useModalFocus } from '../ui.tsx';
 
+// Attachment chips and thumbnails in the composer and in sent messages, plus the full-size viewer they
+// open. Files are served by the agent's node (rawUrl); images and video preview inline, others as cards.
+
 /** What the viewer shows: a URL the browser can load, and how to open it in the editor if it has a project path. */
 export interface Viewable { kind: FileKind; url: string; name: string; download?: string; openInEditor?: () => void }
 
