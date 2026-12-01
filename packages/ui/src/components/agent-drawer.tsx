@@ -8,6 +8,14 @@ import { Prose } from './feed/feed.tsx';
 import { Button, cn, Field, IconButton, inputCls, STATUS_LABEL, StatusDot } from './ui.tsx';
 import { MODELS } from './dialogs.tsx';
 
+/*
+ * Agent drawer: the resizable right-hand panel beside the Fleet for whichever agent is in the
+ * focused pane. "State" shows and edits the journalist's working-state doc
+ * (GET/POST /agents/:id/state); "Config" edits the agent record (PATCH /agents/:id) and holds
+ * the lifecycle actions (refresh, fork, stop, delete).
+ */
+
+/** Values offered for the agent's reasoning effort; "" in the form means the CLI default. */
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 type Tab = 'state' | 'config';
 const TABS: Tab[] = ['state', 'config'];
@@ -63,6 +71,10 @@ export function AgentDrawer() {
   );
 }
 
+/**
+ * Editable agent settings. Only fields that differ from the stored agent are sent
+ * (`diffAgent`), so a save never clobbers fields changed elsewhere that the user did not touch.
+ */
 function ConfigTab({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const client = useAxo((s) => s.client);
   const [form, setForm] = useState<Form>(() => toForm(agent));
@@ -73,7 +85,9 @@ function ConfigTab({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const dirty = Object.keys(changes).length > 0;
   const live = agent.status !== 'asleep' && agent.status !== 'stopped';
 
-  // Pick up changes made elsewhere while the form is untouched.
+  // Pick up changes made elsewhere (another window, the CLI, a WS update) while the form is
+  // untouched; a dirty form keeps the user's edits. `base` is a serialized snapshot so the
+  // effect only fires on real content changes, not new object identities.
   const base = JSON.stringify(toForm(agent));
   const [lastBase, setLastBase] = useState(base);
   useEffect(() => {
@@ -103,6 +117,7 @@ function ConfigTab({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const refreshing = useRefreshing({ nodeKey, agentId: agent.id });
   const act = async (fn: () => Promise<unknown>) => { setError(null); try { await fn(); } catch (err: any) { setError(err.message); } };
 
+  // Keep an unlisted model (set via API or an older default) selectable instead of silently swapping it.
   const models = MODELS.some((m) => m.id === agent.model) ? MODELS : [...MODELS, { id: agent.model, label: agent.model }];
 
   return (
@@ -190,7 +205,10 @@ function ConfigTab({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   );
 }
 
-/** The journalist's live working-state doc. Editable; edits apply on the agent's next turn. */
+/**
+ * The journalist's live working-state doc. Editable; edits apply on the agent's next turn.
+ * Reloads whenever `journalRev` for this agent bumps (pushed over WS when the journalist writes).
+ */
 function StateTab({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const client = useAxo((s) => s.client);
   const rev = useAxo((s) => s.journalRev[feedKey(nodeKey, agent.id)] ?? 0);

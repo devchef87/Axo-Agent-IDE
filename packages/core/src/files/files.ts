@@ -1,5 +1,7 @@
 // File API for the editor: tree, read/write, raw streaming, upload, rename/delete,
 // filename search, git status/diff. Every path goes through confine() first.
+// Functions take an already-resolved root (project, team or agent worktree; see
+// routes.ts) and a root-relative path, and throw HttpError for client errors.
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
@@ -14,6 +16,7 @@ import { confine, toRel } from './paths.ts';
 export const MAX_TEXT_BYTES = 5 * 1024 * 1024;   // larger files open read-only via raw
 export const MAX_WRITE_BYTES = 20 * 1024 * 1024;
 const MAX_UPLOAD_FILES = 50;
+// Never listed in the tree. Search additionally skips build output and all dotfiles.
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store', '__pycache__', '.venv', '.next', '.nuxt', '.cache', '.turbo']);
 const SEARCH_SKIP = new Set([...HIDDEN, 'dist', 'build', 'coverage', 'target', 'vendor']);
 
@@ -24,6 +27,7 @@ const LANG: Record<string, string> = {
   yaml: 'yaml', yml: 'yaml', toml: 'toml', sql: 'sql', xml: 'xml', svg: 'xml', java: 'java', kt: 'kotlin', swift: 'swift',
   c: 'cpp', h: 'cpp', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', rb: 'ruby', php: 'php',
 };
+/** Editor language id for a file name; the UI maps it to a CodeMirror mode ('text' when unknown). */
 export function languageFor(name: string): string {
   const lower = name.toLowerCase();
   if (lower === 'dockerfile') return 'dockerfile';
@@ -31,6 +35,7 @@ export function languageFor(name: string): string {
   return LANG[extname(lower).slice(1)] ?? 'text';
 }
 
+/** Content types for /raw. Anything not listed is served as application/octet-stream. */
 export const MIME: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.bmp': 'image/bmp',
@@ -50,6 +55,7 @@ async function statOr404(full: string) {
   try { return await stat(full); } catch { throw new HttpError(404, 'not found'); }
 }
 
+/** One directory level (lazy tree). Dirs first, natural sort; `hasChildren` drives the expand arrow. */
 export async function tree(root: string, rel: string): Promise<FileTree> {
   const dir = confine(root, rel);
   const st = await statOr404(dir);
@@ -81,6 +87,10 @@ export async function tree(root: string, rel: string): Promise<FileTree> {
   return { root, path: toRel(root, dir), entries };
 }
 
+/**
+ * Text content for the editor. Files over MAX_TEXT_BYTES or with a NUL byte in the
+ * first 8KB return `content: null` so the UI falls back to /raw.
+ */
 export async function read(root: string, rel: string): Promise<FileContent> {
   const full = confine(root, rel);
   const st = await statOr404(full);
@@ -92,13 +102,17 @@ export async function read(root: string, rel: string): Promise<FileContent> {
   return { ...base, content: buf.toString('utf8'), binary: false };
 }
 
+/**
+ * Writes a text file, creating parent dirs. With `baseMtime` it is a conditional
+ * write: 409 if the file changed or vanished since the editor loaded it.
+ */
 export async function write(root: string, rel: string, content: unknown, baseMtime?: number): Promise<WriteFileRes> {
   if (typeof content !== 'string') throw new HttpError(400, 'content must be a string');
   if (Buffer.byteLength(content) > MAX_WRITE_BYTES) throw new HttpError(413, 'content too large');
   if (!rel) throw new HttpError(400, 'path required');
   const full = confine(root, rel);
   if (baseMtime != null) {
-    // Optimistic concurrency: agents edit these files too.
+    // Optimistic concurrency: agents edit these files too. 1ms slack for mtime rounding.
     try {
       const cur = await stat(full);
       if (Math.abs(cur.mtimeMs - baseMtime) > 1) throw new HttpError(409, 'file changed on disk since it was opened');
@@ -113,6 +127,7 @@ export async function write(root: string, rel: string, content: unknown, baseMti
   return { path: toRel(root, full), size: st.size, mtime: st.mtimeMs };
 }
 
+/** New file or directory; 409 if the path already exists. */
 export async function create(root: string, rel: string, isDir: boolean, content = ''): Promise<{ path: string }> {
   if (!rel) throw new HttpError(400, 'path required');
   const full = confine(root, rel);
@@ -125,6 +140,7 @@ export async function create(root: string, rel: string, isDir: boolean, content 
   return { path: toRel(root, full) };
 }
 
+/** Move/rename within the root; refuses to overwrite and creates the destination's parent. */
 export async function renamePath(root: string, from: string, to: string): Promise<{ from: string; to: string }> {
   if (!from || !to) throw new HttpError(400, 'from and to required');
   const a = confine(root, from), b = confine(root, to);
@@ -136,6 +152,7 @@ export async function renamePath(root: string, from: string, to: string): Promis
   return { from: toRel(root, a), to: toRel(root, b) };
 }
 
+/** Recursive delete of a file or folder (never the root itself). */
 export async function remove(root: string, rel: string): Promise<{ path: string }> {
   const full = confine(root, rel);
   if (full === root) throw new HttpError(400, 'cannot delete the project root');
@@ -144,6 +161,10 @@ export async function remove(root: string, rel: string): Promise<{ path: string 
   return { path: toRel(root, full) };
 }
 
+/**
+ * Writes base64 files into `dir`. Names are reduced to their basename so an upload
+ * cannot place files outside the target folder; invalid entries are skipped.
+ */
 export async function upload(root: string, dir: string, files: unknown): Promise<UploadRes> {
   if (!Array.isArray(files) || files.length === 0) throw new HttpError(400, 'files[] required');
   if (files.length > MAX_UPLOAD_FILES) throw new HttpError(400, `max ${MAX_UPLOAD_FILES} files per upload`);
@@ -172,7 +193,7 @@ export async function search(root: string, q: string, limit = 50): Promise<FileS
   const score = (name: string, path: string): number | null => {
     const n = name.toLowerCase();
     const i = n.indexOf(query);
-    if (i !== -1) return 1000 - i * 10 - n.length;
+    if (i !== -1) return 1000 - i * 10 - n.length; // substring of the name beats any path subsequence
     const hay = path.toLowerCase();
     let at = 0, s = 0;
     for (const ch of query) {
@@ -204,6 +225,7 @@ export async function search(root: string, q: string, limit = 50): Promise<FileS
   return { files: hits.slice(0, max).map(({ path, name }) => ({ path, name })) };
 }
 
+/** `git status` for the root, collapsed to one status letter per path; isRepo=false outside git. */
 export async function gitStatus(root: string): Promise<GitStatusRes> {
   let out: string;
   try {
@@ -227,6 +249,7 @@ export async function gitStatus(root: string): Promise<GitStatusRes> {
   return { isRepo: true, branch, entries };
 }
 
+/** Splits unified `git diff` output into per-file patches with +/- line counts. */
 export function parseDiff(raw: string): FileDiff[] {
   if (!raw.trim()) return [];
   return raw.split(/^diff --git /m).filter((c) => c.trim()).map((chunk) => {
@@ -263,6 +286,7 @@ export async function diff(root: string, rel?: string): Promise<DiffRes> {
   }
 }
 
+/** File content at HEAD (the editor's diff base); null if untracked or no commits. */
 export async function original(root: string, rel: string): Promise<OriginalRes> {
   const path = toRel(root, confine(root, rel));
   try {
@@ -284,7 +308,7 @@ export async function sendRaw(root: string, rel: string, req: IncomingMessage, r
     'Cache-Control': 'no-cache',
     'Last-Modified': st.mtime.toUTCString(),
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", // no script runs from project files
   };
   if (download) headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
 

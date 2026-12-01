@@ -11,6 +11,14 @@ import { ResizeHandle, usePanelWidth } from './resize.tsx';
 import { ServersSidebarEntry } from './servers/sidebar-entry.tsx';
 import { fuzzyFilter } from '../lib/fuzzy.ts';
 
+/*
+ * Left sidebar for the Fleet and Watches views: a server → team → agent tree built from every
+ * node in the `useAxo` store, an agent search box, and the Servers entry. Rows open agents
+ * (⌘-click for a split), can be dragged into Fleet panes, and carry rename/delete/context menus
+ * that call the owning node's REST API.
+ */
+
+/** The sidebar; keyboard navigation across the whole tree is handled here via `data-nav` rows. */
 export function Sidebar() {
   const nodeOrder = useAxo((s) => s.nodeOrder);
   const nodes = useAxo((s) => s.nodes);
@@ -120,6 +128,7 @@ function AgentResults({ query, onDone }: { query: string; onDone: () => void }) 
   );
 }
 
+/** One server (node): header with connection dot and context menu, then its teams and agents. */
 function NodeSection({ node }: { node: NodeView }) {
   const [open, setOpen] = useState(false); // servers start collapsed; open the ones you need
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -187,6 +196,7 @@ function NodeSection({ node }: { node: NodeView }) {
   );
 }
 
+/** A team header (collapsible, renamable with double-click or F2) and its agents. */
 function TeamSection({ node, project, team, agents, showProject }: { node: NodeView; project: Project; team: Team; agents: Agent[]; showProject: boolean }) {
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -286,16 +296,21 @@ function RenameInput({ initial, onSave, onDone }: { initial: string; onSave(name
   );
 }
 
+/** Maps the node's rename validation errors to user-facing copy. */
 function friendlyNameError(msg = ''): string {
   if (/taken|already exists/i.test(msg)) return 'That name is already used in this project.';
   if (/invalid name/i.test(msg)) return 'Use up to 40 letters, numbers, . _ or -.';
   return msg || 'Rename failed.';
 }
 
+/**
+ * One agent: status, name, role, refresh/queued indicators. Draggable into Fleet panes; F2
+ * renames, Delete or ⌘Backspace deletes, right-click opens the context menu.
+ */
 function AgentRow({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const sel = { nodeKey, agentId: agent.id };
   const focused = useAxo((s) => sameSel(focusedSel(s), sel));
-  // Shown in some other pane (not the focused one).
+  // Open in any pane; only affects styling when the row is not the focused one.
   const visible = useAxo((s) => s.layout.panes.some((p) => sameSel(p, sel)));
   const select = useAxo((s) => s.select);
   const openInSplit = useAxo((s) => s.openInSplit);
@@ -305,6 +320,7 @@ function AgentRow({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const indent = 'pl-[22px]';
+  // Has a live claude process, so "Stop process" is meaningful.
   const running = agent.status === 'working' || agent.status === 'starting' || agent.status === 'idle' || agent.status === 'rotating';
 
   const rename = (name: string) => client(nodeKey).patch(`/agents/${agent.id}`, { name }).then(() => {});
@@ -341,7 +357,7 @@ function AgentRow({ nodeKey, agent }: { nodeKey: string; agent: Agent }) {
         aria-current={focused ? 'true' : undefined}
         className={cn(
           'relative flex w-full items-center gap-2 rounded-[5px] py-[5px] pr-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent cursor-pointer', indent,
-          // Selected: accent name, no fill. Open in another pane: white. Otherwise off-white.
+          // Focused: accent name, no fill. Open in another pane: primary text. Otherwise secondary.
           focused ? 'text-accent-text' : visible ? 'text-primary hover:bg-hover' : 'text-secondary hover:bg-hover hover:text-primary',
         )}
       >

@@ -141,7 +141,7 @@ export interface CreateAgentReq {
   effort?: string;
   instructions?: string;
   task?: string;            // first message, sent immediately
-  ownWorktree?: boolean;    // own worktree + branch off the team branch (SPEC §6 per-agent worktree)
+  ownWorktree?: boolean;    // own worktree + branch off the team branch (docs/ARCHITECTURE.md §5)
 }
 export interface UpdateAgentReq { name?: string; model?: string; effort?: string | null; instructions?: string; scopeGlobs?: string[] }
 export interface MessageReq { text: string; author?: string }
@@ -196,7 +196,7 @@ export interface ChatThread {
   id: string;
   projectId: string;
   participants: { id: string; name: string }[];
-  exchanges: number;        // ask + tell turns used (cap: maxExchanges)
+  exchanges: number;        // ask + tell messages over the thread's lifetime
   maxExchanges: number;
   status: 'open' | 'awaiting' | 'closed';
   createdAt: number;
@@ -308,7 +308,7 @@ export type CoordinationEvent =
   | { type: 'innerchat:outbox'; envelope: RelayEnvelope }
   | { type: 'team:merged'; teamId: string; agentId: string | null; base: string; branch: string; commit: string; strategy: 'merge' | 'squash' };
 
-// ── Remote nodes / servers (Axo-Remote) ─────────────────────
+// ── Remote nodes / servers ──────────────────────────────────
 // Served by every node at GET /api/version. `build` is a content hash of the
 // bundle ('dev' from source) — it, not `version`, decides whether a node is stale.
 
@@ -407,7 +407,7 @@ export interface FileWatchRes { watching: boolean; expiresAt: number; truncated:
 /** GET /projects/:id/files/original?path= — the file at HEAD; null if untracked/new. */
 export interface OriginalRes { path: string; content: string | null }
 
-// ── feed polish + usage (Axo-UI) ────────────────────────────
+// ── usage ───────────────────────────────────────────────────
 
 export interface UsageTotals { input: number; output: number; cacheRead: number; cacheCreation: number; costUsd: number; turns: number }
 /** GET /usage?since=<ms> — totals since `since` (the UI sends local midnight for "today"). */

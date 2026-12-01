@@ -292,8 +292,10 @@ function FoldedText({ text, color, size, lineHeight }: { text: string; color: st
   );
 }
 
-/** An answer: plain full-width markdown. The answer's last reply, once finished, gets copy and sources below it. */
-/** Each message is stamped with when it was sent; the answer's last one also gets copy and sources beside it. */
+/**
+ * An answer: plain full-width markdown with its sent time below. The answer's last reply, once finished, gets
+ * copy and sources beside the time.
+ */
 function Answer({ text, ts, continued, answer }: { text: string; ts?: number; continued: boolean; answer?: string }) {
   const onLongPress = useLongPress(text);
   return (

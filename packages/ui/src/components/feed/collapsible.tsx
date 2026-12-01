@@ -5,6 +5,9 @@ import { tryClient } from '../../stores/store.ts';
 import { cn, useModalFocus } from '../ui.tsx';
 import { useFeedContext } from './feed-context.ts';
 
+// Feed building blocks for bulky content: long text that folds to its first lines, and images
+// returned by tools (thumbnail strip plus a full-size lightbox), served by the agent's node.
+
 /** Long text folded to its first lines with a "Show all N lines" toggle. */
 export function Collapsible({ text, className, as = 'pre' }: { text: string; className?: string; as?: 'pre' | 'div' }) {
   const [open, setOpen] = useState(false);
@@ -28,6 +31,10 @@ export function Collapsible({ text, className, as = 'pre' }: { text: string; cla
   );
 }
 
+/**
+ * URL of a stored tool-result image on the agent's node. The auth token goes in the query
+ * string because <img> cannot send headers. Returns '' if the node has no client yet.
+ */
 export function imageUrl(nodeKey: string, agentId: string, imageId: string): string {
   const c = tryClient(nodeKey);
   if (!c) return '';
@@ -39,7 +46,7 @@ export function imageUrl(nodeKey: string, agentId: string, imageId: string): str
 export function ImageStrip({ images }: { images: { id: string; mediaType: string }[] }) {
   const ctx = useFeedContext();
   const [open, setOpen] = useState<string | null>(null);
-  if (!ctx || !images.length) return null;
+  if (!ctx || !images.length) return null; // needs the feed context to know which node and agent to load from
   const url = (id: string) => imageUrl(ctx.nodeKey, ctx.agentId, id);
   return (
     <div className="my-1.5 ml-6 flex flex-wrap gap-2">
@@ -58,6 +65,7 @@ export function ImageStrip({ images }: { images: { id: string; mediaType: string
   );
 }
 
+/** Full-size image overlay; closes on backdrop click or Esc (via useModalFocus). */
 function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useModalFocus(ref, true, onClose);

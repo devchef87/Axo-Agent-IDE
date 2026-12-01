@@ -1,3 +1,4 @@
+// Chat composer: text, attachments (camera, photos, files), send and Stop for the selected agent.
 import { useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './text.tsx';
@@ -34,7 +35,7 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
   const add = (picked: Attachment[]) => {
     if (!picked.length) return;
     setError(null);
-    setFiles((cur) => [...cur, ...picked].slice(0, 10));
+    setFiles((cur) => [...cur, ...picked].slice(0, 10)); // at most 10 attachments per message
   };
 
   const pickMedia = async (camera: boolean) => {
@@ -78,7 +79,7 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
     setError(null);
     try {
       const paths = files.length ? await onUpload(files) : [];
-      // Photos keep their local preview, so your sent message can show them.
+      // Remember each photo's local uri by its server path, so the sent bubble can show it without downloading.
       paths.forEach((p, i) => { if (files[i]?.image) sentPreviews.set(p, files[i].uri); });
       await onSend(withAttachments(text.trim(), paths));
       setText('');
@@ -104,7 +105,7 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
     { label: 'Photos', icon: 'image', onPress: () => void pickMedia(false) },
     { label: 'Files', icon: 'file', onPress: () => void pickFile() },
   ]);
-  const showStop = working && !canSend && !sending;
+  const showStop = working && !canSend && !sending; // typing while the agent works turns Stop back into Send (queue)
 
   return (
     <View pointerEvents="box-none" style={{ paddingHorizontal: 12 }}>
@@ -157,6 +158,7 @@ export function Composer({ agent, disabled, onSend, onStop, onUpload }: {
   );
 }
 
+/** A pending attachment: thumbnail or name card, a spinner while uploading, otherwise a remove button. */
 function Chip({ file, uploading, onRemove }: { file: Attachment; uploading: boolean; onRemove: () => void }) {
   return (
     <View>

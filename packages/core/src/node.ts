@@ -1,3 +1,7 @@
+// Composition root for axo-node: builds every subsystem against one Store and
+// EventBus, wires the cross-subsystem hooks, and owns start/stop ordering.
+// The same class backs the local node the app spawns and each server node.
+
 import type { Server } from 'node:http';
 import { writeFileSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -40,6 +44,11 @@ export class Node {
   readonly tailscale: TailscaleListener;
   server: Server | null = null;
 
+  /**
+   * @param overrides  config fields that win over env/defaults (tests use this for home/port)
+   * @param dbFile     database file name under home (default axo.db), or ':memory:'
+   * @param extra      per-subsystem tuning, mainly short timers for tests
+   */
   constructor(
     overrides: Partial<NodeConfig> = {},
     runtimeOpts: RuntimeOptions = {},
@@ -79,6 +88,11 @@ export class Node {
     this.bus.on('event', (e: any) => { if (e.type === 'project:removed') this.fileWatcher.dropProject(e.projectId); });
   }
 
+  /**
+   * Resumes runtime state, starts background loops, then listens. `cfg.port` is
+   * updated from the bound address so port 0 works. node.pid is written last; the
+   * app reads it to find a running node (locally and over SSH).
+   */
   async start(): Promise<void> {
     this.runtime.startup();
     this.journalist.start();
@@ -94,6 +108,7 @@ export class Node {
     writeFileSync(join(this.cfg.home, 'node.pid'), JSON.stringify({ pid: process.pid, port: this.cfg.port, version: VERSION }));
   }
 
+  /** Reverse of start(): stop producers first, then the runtime, server and store. */
   async stop(): Promise<void> {
     this.terminals.shutdown();
     await this.tailscale.stop();

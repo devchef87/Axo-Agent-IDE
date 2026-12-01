@@ -97,7 +97,7 @@ export function buildRouter(node: Node): Router {
 
   registerFileRoutes(r, node);
 
-  // ── usage + tool-result images (Axo-UI) ──
+  // ── usage + tool-result images ──
   r.get('/usage', ({ query }): UsageSummary => {
     const since = Number(query.get('since')) || Date.now() - 24 * 3600_000;
     const zero = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0, costUsd: 0, turns: 0 });

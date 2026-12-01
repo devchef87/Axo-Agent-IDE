@@ -6,8 +6,12 @@ import type { FeedItem } from '@axo/protocol';
 import { cn, formatDuration } from '../ui.tsx';
 import { Collapsible, ImageStrip } from './collapsible.tsx';
 
+// Feed rendering for Claude Code tool calls: a run of consecutive calls collapses into one
+// summary line that expands to per-call rows, each of which expands to its input and result.
+
 type ToolItem = Extract<FeedItem, { kind: 'tool' }>;
 
+// Keyed by Claude Code tool name; unknown tools (MCP etc.) fall back to Wrench and the raw name.
 const ICONS: Record<string, typeof Wrench> = {
   Bash: Terminal, Read: FileText, Write: FilePlus, Edit: FilePen, MultiEdit: FilePen, NotebookEdit: FilePen,
   Glob: Search, Grep: Search, WebFetch: Globe, WebSearch: Globe, TodoWrite: ListTodo, Task: Bot, Agent: Bot,
@@ -57,6 +61,7 @@ export function ToolGroup({ items, live }: { items: ToolItem[]; live: boolean })
   );
 }
 
+/** One call: icon, tool, summary, duration (only shown above 1.5s) and status; click for details. */
 function ToolRow({ item }: { item: ToolItem }) {
   const [open, setOpen] = useState(false);
   const Icon = ICONS[item.tool] ?? Wrench;
@@ -76,6 +81,10 @@ function ToolRow({ item }: { item: ToolItem }) {
   );
 }
 
+/**
+ * Tool-specific detail: the command for Bash, a line diff for Edit/MultiEdit, the content for
+ * Write, raw JSON input otherwise. Read results are omitted (they are file contents).
+ */
 function ToolDetail({ item }: { item: ToolItem }) {
   const i = item.input as Record<string, any>;
   return (
@@ -102,6 +111,7 @@ function Pre({ children, className }: { children: string; className?: string }) 
   );
 }
 
+/** Naive before/after view of an Edit: all old lines removed, all new lines added (no line matching). */
 function Diff({ before, after }: { before: string; after: string }) {
   return (
     <pre className="max-h-72 overflow-auto rounded border border-border-subtle bg-inset py-1.5 font-mono text-2xs leading-relaxed">

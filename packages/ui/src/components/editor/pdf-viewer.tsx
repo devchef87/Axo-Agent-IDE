@@ -11,6 +11,7 @@ GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([workerSource], { t
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
+/** Scrollable, zoomable PDF from `url`. Default export so editor-view can `lazy()` it. */
 export default function PdfViewer({ url }: { url: string }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +45,11 @@ export default function PdfViewer({ url }: { url: string }) {
   );
 }
 
+/**
+ * One page. Its size is known up front so the scroll height is right, but the canvas is only
+ * rendered once the page comes within 600px of the viewport (the first two pages render
+ * immediately). Once rendered it stays rendered; a zoom change re-renders visible pages.
+ */
 function Page({ doc, n, scale }: { doc: PDFDocumentProxy; n: number; scale: number }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);

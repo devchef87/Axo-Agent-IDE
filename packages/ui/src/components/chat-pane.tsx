@@ -7,6 +7,16 @@ import { cn, IconButton, STATUS_LABEL, StatusDot, useDismiss } from './ui.tsx';
 import { uploadAttachments, withAttachments } from '../lib/attachments.ts';
 import { MODELS } from './dialogs.tsx';
 
+/*
+ * One Fleet pane: header (status, model, agent actions), the agent's feed, and the composer.
+ * Reads the agent and feed from the `useAxo` store; sends, interrupts and lifecycle actions go
+ * straight to that agent's node over REST. Several panes can be open side by side (`multi`).
+ */
+
+/**
+ * Chat pane for one agent selection. `index` is the pane slot (used by close and ⌘1-3);
+ * `focused` marks the pane the drawer and title-bar breadcrumb follow.
+ */
 export function ChatPane({ sel, index = 0, focused = true, multi = false }: { sel: Selection; index?: number; focused?: boolean; multi?: boolean }) {
   const agent = useAgent(sel);
   const feed = useAxo((s) => s.feeds[feedKey(sel.nodeKey, sel.agentId)]);
@@ -39,6 +49,7 @@ export function ChatPane({ sel, index = 0, focused = true, multi = false }: { se
   );
 }
 
+/** Pane header: status, name, role, refresh indicator, model, drawer toggle and the actions menu. */
 function Header({ agent, sel, subtitle, index, focused, multi }: { agent: Agent; sel: Selection; subtitle: string; index: number; focused: boolean; multi: boolean }) {
   const client = useAxo((s) => s.client);
   const closePane = useAxo((s) => s.closePane);
@@ -96,8 +107,10 @@ function Header({ agent, sel, subtitle, index, focused, multi }: { agent: Agent;
   );
 }
 
-/** The model, quietly, in the pane header. (No context or cost readouts: Claude Code manages its own
- *  context, and on a subscription there's no per-token cost to watch.) */
+/**
+ * Model label for the pane header. There are deliberately no context or cost readouts: Claude Code
+ * manages its own context, and on a subscription there is no per-token cost to watch.
+ */
 function Readouts({ agent }: { agent: Agent; nodeKey: string }) {
   const label = MODELS.find((m) => m.id === agent.model)?.label.replace(/\s*\(latest\)$/, '') ?? agent.model;
   return <span className="hidden shrink-0 font-mono text-2xs text-faint @2xl:inline" title={agent.model}>{label}</span>;
@@ -112,11 +125,17 @@ function MenuItem({ icon: Icon, children, onClick, danger, disabled }: { icon: t
 }
 
 const COMPOSER_MIN = 72;      // ~3 lines
-const COMPOSER_AUTO_MAX = 280;
-const HEIGHT_KEY = 'axo.composerHeight';
+const COMPOSER_AUTO_MAX = 280; // auto-grow stops here; dragging can go taller
+const HEIGHT_KEY = 'axo.composerHeight'; // manual height, shared by all panes
 
+/** A file being attached: `path` is set once the upload lands on the agent's node, `error` if it failed. */
 interface Attachment { id: string; name: string; path: string | null; error?: string }
 
+/**
+ * Message box. Drafts persist per agent in localStorage. Attachments (picked, pasted or dropped)
+ * upload to the agent's node first and are referenced by path in the message text. While the
+ * agent is working, sending queues the message for after the current turn; Esc interrupts.
+ */
 function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; autoFocus: boolean }) {
   const client = useAxo((s) => s.client);
   const key = `axo.draft.${sel.nodeKey}.${sel.agentId}`;
@@ -132,6 +151,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
   const uploading = files.some((f) => !f.path && !f.error);
   const ready = files.filter((f) => f.path).map((f) => f.path!);
 
+  // Switching agent loads that agent's draft and drops pending attachments.
   // Focus on open only for the focused pane, so opening several panes doesn't fight over focus.
   useEffect(() => { setText(localStorage.getItem(key) ?? ''); setFiles([]); if (autoFocus) ta.current?.focus(); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -159,6 +179,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
     if ((!t && !ready.length) || uploading) return;
     const body = withAttachments(t, ready);
     const kept = files;
+    // Clear optimistically; restore text and attachments if the node rejects the message.
     update('');
     setFiles([]);
     setError(null);
@@ -176,6 +197,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
     if (e.key === 'Escape' && working) void client(sel.nodeKey).post(`/agents/${agent.id}/interrupt`);
   };
 
+  // Dragging the top edge grows the box upward (hence startY - clientY), capped at 60% of the window.
   const startResize = (e: ReactPointerEvent) => {
     e.preventDefault();
     const startY = e.clientY;
@@ -278,6 +300,7 @@ function Composer({ agent, sel, autoFocus }: { agent: Agent; sel: Selection; aut
   );
 }
 
+/** Centered placeholder for a pane with nothing to show; `children` renders below the text. */
 export function Empty({ text, children }: { text: string; children?: React.ReactNode }) {
   return (
     <div className="flex h-full flex-1 flex-col items-center justify-center gap-3 bg-bg text-[13px] text-faint">

@@ -1,6 +1,7 @@
 {
   "name": "axo",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "workspaces": [
     "packages/protocol",

@@ -1,0 +1,9 @@
+Copyright (c) 2026 Motovizion Inc. All rights reserved.
+
+This software and its source code are proprietary and confidential to Motovizion Inc.
+No license, express or implied, is granted to use, copy, modify, distribute or create
+derivative works of this software, in whole or in part, except under a written agreement
+with Motovizion Inc.
+
+Third-party open-source dependencies are licensed under their own terms, as listed in
+each package's package.json and package-lock.json.

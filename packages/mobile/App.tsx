@@ -1,3 +1,5 @@
+// Axo Mobile root: providers, the pair-or-chat switch, and the chat screen (header, feed, composer, drawer).
+// All data lives in the store (src/lib/store.ts); this file only wires it to the screen.
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, BackHandler, Keyboard, Pressable, View } from 'react-native';
 import { Text } from './src/components/text.tsx';
@@ -15,6 +17,7 @@ import { STATUS_LABEL } from './src/components/ui.tsx';
 import { C, HAIR } from './src/theme.ts';
 import { MaterialIcons } from '@expo/vector-icons';
 
+/** App entry: safe-area and keyboard providers, plus the one host for themed dialogs. */
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -29,6 +32,7 @@ export default function App() {
   );
 }
 
+/** Waits for secure storage, then shows pairing (no servers yet, or Settings opened) or the chat. */
 function Root() {
   const ready = useAxo((s) => s.ready);
   const paired = useAxo((s) => s.paired.length > 0);
@@ -40,18 +44,20 @@ function Root() {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') useAxo.getState().wake(); });
     return () => sub.remove();
   }, []);
+  // Android back closes Settings instead of leaving the app.
   useEffect(() => {
     if (!settings) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSettings(false); return true; });
     return () => sub.remove();
   }, [settings]);
 
-  if (!ready) return null;
+  if (!ready) return null; // stored pairing not read yet; avoids flashing the pair screen
   if (!paired) return <PairScreen />;
   if (settings) return <PairScreen onDone={() => setSettings(false)} />;
   return <ChatScreen onSettings={() => setSettings(true)} />;
 }
 
+/** One agent's chat. The drawer starts open when nothing is selected. */
 function ChatScreen({ onSettings }: { onSettings: () => void }) {
   const insets = useSafeAreaInsets();
   const selected = useAxo((s) => s.selected);
@@ -59,11 +65,11 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
   const node = useAxo((s) => (selected ? s.nodes[selected.nodeKey] : undefined));
   const feed = useAxo((s) => (selected ? s.feeds[feedKey(selected.nodeKey, selected.agentId)] : undefined));
   const [drawer, setDrawer] = useState(!selected);
-  const [composerH, setComposerH] = useState(72);
+  const [composerH, setComposerH] = useState(72); // measured; the feed pads its bottom by this so nothing hides under the pill
   const [create, setCreate] = useState<CreateTarget | null>(null);
   // Keyboard tracked natively (react-native-keyboard-controller): Android edge-to-edge never resizes the window.
   const kbHeight = useKeyboardState((k) => (k.isVisible ? k.height : 0));
-  // Restored selection: load its feed once the store is up.
+  // A selection restored from storage has no feed in memory yet: load it.
   useEffect(() => {
     if (selected && !feed) useAxo.getState().select(selected);
   }, [selected, feed]);
@@ -146,6 +152,7 @@ function ChatScreen({ onSettings }: { onSettings: () => void }) {
 }
 
 
+/** Round 48dp header button. */
 function IconButton({ icon, label, onPress }: { icon: 'menu' | 'edit-square'; label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} hitSlop={6} accessibilityLabel={label}

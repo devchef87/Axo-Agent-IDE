@@ -13,6 +13,9 @@ import { Button } from '../ui.tsx';
 import { axoEditorTheme, axoHighlight } from './cm-theme.ts';
 import { Centered } from './media-viewer.tsx';
 
+// Editor-view tab that diffs one file against git HEAD, using CodeMirror's MergeView. Content
+// comes from the project's /files/original and /files/read routes on the target's node.
+
 /** Side-by-side: HEAD on the left, the working copy on the right. Refetches on `rev`. */
 export function DiffView({ target, path }: { target: EditorTarget; path: string }) {
   const client = useAxo((s) => s.client);
@@ -28,7 +31,7 @@ export function DiffView({ target, path }: { target: EditorTarget; path: string 
     const base = `/projects/${target.projectId}/files`;
     Promise.all([
       c.get<OriginalRes>(`${base}/original${fileQuery(target, { path })}`),
-      c.get<FileContent>(`${base}/read${fileQuery(target, { path })}`).catch(() => null),
+      c.get<FileContent>(`${base}/read${fileQuery(target, { path })}`).catch(() => null), // e.g. deleted in the working copy: diff against empty
     ]).then(([o, cur]) => {
       if (!live) return;
       if (cur && cur.content === null) { setError(cur.binary ? 'Binary file; no text diff.' : 'File too large to diff.'); return; }
@@ -51,7 +54,7 @@ export function DiffView({ target, path }: { target: EditorTarget; path: string 
         a: { doc: data.before, extensions: ext },
         b: { doc: data.after, extensions: ext },
         parent: host.current,
-        collapseUnchanged: { margin: 3, minSize: 6 },
+        collapseUnchanged: { margin: 3, minSize: 6 }, // fold unchanged runs of 6+ lines, keeping 3 lines of context
         gutter: true,
       });
     });

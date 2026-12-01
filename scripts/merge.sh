@@ -20,10 +20,10 @@ echo "→ Merging $AHEAD commit(s) from $BRANCH:"; git log --oneline "main..orig
 BEFORE=$(git rev-parse HEAD)
 if ! git merge -q --no-ff "origin/$BRANCH" -m "Merge $BRANCH"; then
   git merge --abort
-  echo "✗ Merge conflict. main is unchanged. Ask Axo-Manager to resolve it."; exit 1
+  echo "✗ Merge conflict. main is unchanged. Resolve it on the branch and re-run."; exit 1
 fi
 
-undo() { git reset -q --hard "$BEFORE"; echo "✗ $1 failed, so nothing was pushed and main is back where it was. Ask Axo-Manager to look."; exit 1; }
+undo() { git reset -q --hard "$BEFORE"; echo "✗ $1 failed, so nothing was pushed and main is back where it was. See the output above."; exit 1; }
 echo "→ Installing dependencies…"; npm install --no-audit --no-fund --loglevel=error >/dev/null || undo "npm install"
 echo "→ Running tests…";           npm test >/tmp/axo-merge-test.log 2>&1 || { tail -30 /tmp/axo-merge-test.log; undo "Tests"; }
 echo "→ Building…";                npm run build >/tmp/axo-merge-build.log 2>&1 || { tail -30 /tmp/axo-merge-build.log; undo "Build"; }

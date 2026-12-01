@@ -5,7 +5,14 @@ import { useAgent, useAxo } from '../stores/store.ts';
 import { bridge } from '../lib/bridge.ts';
 import { Button, cn, Field, inputCls, Modal } from './ui.tsx';
 
+/*
+ * App-wide modal dialogs: new agent, new team, add project, refresh and fork. Each is mounted
+ * once in App and opens when its slot in `useAxo().ui` is set (the slot carries the target node,
+ * project or agent); closing clears the slot. Submits go to the target node's REST API.
+ */
+
 const ROLES = ['fullstack', 'backend', 'frontend', 'devops', 'testing', 'research', 'docs'];
+/** Models offered in the pickers; `id` is passed to `claude --model`. Shared with the drawer and pane header. */
 export const MODELS = [
   { id: 'claude-fable-5-2', label: 'Fable 5.2 (latest)' }, // needs Claude Code ≥ 2.1.290 on the server
   { id: 'claude-fable-5-1', label: 'Fable 5.1' },
@@ -14,6 +21,10 @@ export const MODELS = [
   { id: 'haiku', label: 'Haiku (latest)' },
 ];
 
+/**
+ * Create an agent in a project and team, optionally with a first task. Destinations are encoded
+ * as `nodeKey|projectId` so one select can span every node. Selects the new agent on success.
+ */
 export function NewAgentDialog() {
   const target = useAxo((s) => s.ui.newAgent);
   const setUi = useAxo((s) => s.setUi);
@@ -30,6 +41,7 @@ export function NewAgentDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Reset per open; role and model are kept from the last use.
   useEffect(() => { if (target) { setName(''); setTask(''); setError(null); setDest(`${target.nodeKey}|${target.projectId}`); setTeamId(target.teamId ?? ''); } }, [target]);
   const close = () => setUi({ newAgent: null });
   const [destNode, destProject] = dest.split('|');
@@ -114,6 +126,11 @@ const TEAM_MODES: { mode: TeamMode; label: string; hint: string }[] = [
   { mode: 'shared', label: 'Main checkout', hint: 'Works directly in the project folder, e.g. live server config.' },
 ];
 
+/**
+ * Create a team in a project. In a git project the team either gets its own worktree and branch
+ * or works in the main checkout; outside git it is always `direct`. Can chain into
+ * NewAgentDialog for the new team.
+ */
 export function NewTeamDialog() {
   const target = useAxo((s) => s.ui.newTeam);
   const setUi = useAxo((s) => s.setUi);
@@ -135,6 +152,7 @@ export function NewTeamDialog() {
     setDest(`${target.nodeKey}|${target.projectId}`);
   }, [target]);
   const close = () => setUi({ newTeam: null });
+  // Team creation touches git on the node, so only online nodes are offered.
   const online = nodeOrder.filter((k) => nodes[k].status === 'online');
   const projects = online.flatMap((k) => nodes[k].projects.map((p) => ({ value: `${k}|${p.id}`, label: online.length > 1 ? `${nodes[k].name} / ${p.name}` : p.name })));
   const [nodeKey, projectId] = dest.split('|');
@@ -156,6 +174,7 @@ export function NewTeamDialog() {
       close();
       if (addAgent) setUi({ newAgent: { nodeKey, projectId, teamId: team.id } });
     } catch (err: any) {
+      // Map the node's validation errors to friendlier copy; anything else is shown as-is.
       setError(/already exists/i.test(err.message) ? 'A team with that name already exists in this project.'
         : /team name/i.test(err.message) ? 'Use up to 40 letters, numbers, spaces, . _ or -.' : err.message);
     } finally {
@@ -216,6 +235,10 @@ export function NewTeamDialog() {
   );
 }
 
+/**
+ * Register a folder as a project on a node. On the local node inside Electron the native folder
+ * picker is used; otherwise (remote nodes, browser dev) folders are browsed via the node's /fs/list.
+ */
 export function AddProjectDialog() {
   const nodeKey = useAxo((s) => s.ui.addProject);
   const setUi = useAxo((s) => s.setUi);
@@ -294,6 +317,7 @@ export function AddProjectDialog() {
   );
 }
 
+/** Refresh an agent: fresh Claude Code context, same agent, with an optional note on what went wrong. */
 export function RefreshDialog() {
   const target = useAxo((s) => s.ui.refresh);
   const setUi = useAxo((s) => s.setUi);
@@ -348,6 +372,7 @@ export function RefreshDialog() {
   );
 }
 
+/** Fork an agent into a new one in the same team, seeded with its working state. Selects the fork on success. */
 export function ForkDialog() {
   const target = useAxo((s) => s.ui.fork);
   const setUi = useAxo((s) => s.setUi);

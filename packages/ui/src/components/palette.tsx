@@ -10,6 +10,13 @@ import { isElectron } from '../lib/bridge.ts';
 import { notificationsEnabled, setNotificationsEnabled } from '../lib/notifications.ts';
 import { cn, Kbd, StatusDot, useModalFocus } from './ui.tsx';
 
+/*
+ * ⌘K command palette. Builds one flat command list from the store (every agent and project on
+ * every node, plus actions), fuzzy-filters it, and renders it grouped. Opens when
+ * `useAxo().ui.palette` is true; App owns the ⌘K toggle.
+ */
+
+/** One palette entry; `id` is unique and its prefix (`agent:`, `theme:`…) is used for default-list filtering. */
 interface Command {
   id: string;
   group: 'Agents' | 'Projects' | 'Actions';
@@ -24,6 +31,10 @@ interface Command {
 
 const THEME_ICON: Record<ThemePref, LucideIcon> = { system: Monitor, light: Sun, dark: Moon };
 
+/**
+ * All commands, rebuilt only while the palette is open. Agents are ordered most recently
+ * active first; a project opens its latest agent, or the New agent dialog if it has none.
+ */
 function useCommands(open: boolean): Command[] {
   const nodes = useAxo((s) => s.nodes);
   const order = useAxo((s) => s.nodeOrder);
@@ -80,6 +91,8 @@ function useCommands(open: boolean): Command[] {
       out.push({ id: `add-project:${k}`, group: 'Actions', label: `Add project on ${nodes[k].name}`, icon: FolderPlus, run: () => s.setUi({ addProject: k }) });
     }
 
+    // The most-used actions are placed at the head of the Actions group: New agent, Fleet/Editor,
+    // Go to file (unshift/splice below), so they lead the default list.
     out.unshift(s.view === 'editor'
       ? { id: 'view', group: 'Actions', label: 'Back to Fleet', icon: Users, shortcut: '⌘E', run: () => toggleView() }
       : { id: 'view', group: 'Actions', label: 'Open editor', icon: Code2, shortcut: '⌘E', run: () => toggleView() });
@@ -129,6 +142,7 @@ function useCommands(open: boolean): Command[] {
 
 const GROUP_ORDER: Command['group'][] = ['Agents', 'Projects', 'Actions'];
 
+/** Palette overlay. Enter runs the active command; ⌘/Ctrl+Enter or ⌘-click passes `alt` (open in a split). */
 export function CommandPalette() {
   const open = useAxo((s) => s.ui.palette);
   const setUi = useAxo((s) => s.setUi);
@@ -172,7 +186,7 @@ export function CommandPalette() {
     else if (e.key === 'Enter') { e.preventDefault(); run(results[active], e.metaKey || e.ctrlKey); }
   };
 
-  let lastGroup = '';
+  let lastGroup = ''; // results are grouped, so a header is emitted whenever the group changes
   return (
     <div className="no-drag fixed inset-0 z-50 flex items-start justify-center bg-[var(--overlay)] pt-[14vh]" onMouseDown={close}>
       <div

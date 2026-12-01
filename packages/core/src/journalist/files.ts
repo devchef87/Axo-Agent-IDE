@@ -1,17 +1,23 @@
 // On-disk context files inside each project: <project>/.axo/…
 // Agents can read these by path, and they travel with the project.
+//   context/map.md, context/decisions.md, context/teams/<team>.md  shared project context
+//   state/<agent>.md        per-agent state doc maintained by the journalist
+//   handoffs/<agent>/NNNN.md rotation handoffs, one per session generation (last 10 kept)
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Agent, Project } from '@axo/protocol';
 
+// First line of a state doc records the feed item cursor the journalist has digested up to.
 const CURSOR_RE = /^<!-- axo:cursor=(\d+) -->\n?/;
 
+/** Paths and read/write helpers for one project's `.axo/` directory. Agent names are filename-sanitised. */
 export class ContextFiles {
   readonly root: string;
   constructor(project: Project) { this.root = join(project.path, '.axo'); }
 
+  /** Creates the directory layout and keeps `.axo/` out of git. Use before writing. */
   static ensure(project: Project): ContextFiles {
     const f = new ContextFiles(project);
     for (const d of ['context', 'state', 'handoffs']) mkdirSync(join(f.root, d), { recursive: true });
@@ -36,6 +42,7 @@ export class ContextFiles {
   writeState(agentName: string, text: string, cursor: number): void {
     atomicWrite(this.statePath(agentName), `<!-- axo:cursor=${cursor} -->\n${text.trim()}\n`);
   }
+  /** Follows an agent rename so its state doc and handoffs stay attached to it. */
   renameState(from: string, to: string): void {
     const a = this.statePath(from);
     if (existsSync(a)) renameSync(a, this.statePath(to));
@@ -50,6 +57,7 @@ export class ContextFiles {
     appendFileSync(path, text);
   }
 
+  /** Writes handoff `generation` and prunes all but the newest `keep`. Returns the file path. */
   writeHandoff(agentName: string, generation: number, text: string, keep = 10): string {
     const dir = this.handoffDir(agentName);
     mkdirSync(dir, { recursive: true });
@@ -63,6 +71,7 @@ export class ContextFiles {
 
 function safe(name: string): string { return name.replace(/[^\w.-]/g, '_'); }
 
+// Write-then-rename so agents reading these files never see a half-written doc.
 function atomicWrite(path: string, text: string): void {
   mkdirSync(join(path, '..'), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
@@ -84,6 +93,7 @@ export function excludeFromGit(projectPath: string): void {
   } catch { /* not a git repo */ }
 }
 
+/** Short branch / uncommitted / recent-commits summary for prompts; '' outside git. */
 export function gitSummary(cwd: string): string {
   const run = (args: string[]) => {
     try { return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch { return ''; }

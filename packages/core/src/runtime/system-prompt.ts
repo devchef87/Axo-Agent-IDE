@@ -27,7 +27,7 @@ function clip(s: string | undefined, max: number): string {
   return t.length > max ? t.slice(0, max) + '\n…(truncated)' : t;
 }
 
-// The axo CLI is on your PATH. Kept short: `axo help` has the rest.
+// Prompt section introducing the axo CLI. Kept short: `axo help` has the rest.
 const TEAM_TOOLS = [
   '',
   '## Your team: the `axo` CLI (on your PATH)',

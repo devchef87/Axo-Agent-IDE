@@ -1,3 +1,6 @@
+// App state (zustand): one NodeClient per paired node, and the node views, feeds and drawer previews built from
+// their state snapshots and live events. Components read it via useAxo selectors and call its actions; they never
+// use a NodeClient directly.
 import { create } from 'zustand';
 import type { Agent, AttachmentsReq, AttachmentsRes, CreateAgentReq, CreateTeamReq, EventEnvelope, FeedItem, FeedPage, NodeState, Project, Team } from '@axo/protocol';
 import { HttpError, NodeClient, type ConnStatus } from './client.ts';
@@ -9,8 +12,9 @@ import { MAX_ATTACHMENT_BYTES, type Attachment } from './attachments.ts';
 
 export type { Selection };
 
+/** What the UI shows for one paired node: connection status plus its last known projects, teams and agents. */
 export interface NodeView {
-  key: string;
+  key: string;                       // the paired node id
   name: string;
   status: ConnStatus;
   error?: string;
@@ -20,16 +24,19 @@ export interface NodeView {
   agents: Agent[];
 }
 
+/** Streamed text for an item not yet final. */
 export interface Draft { text: string; thinking?: boolean }
 
+/** The loaded part of one agent's chat. */
 export interface FeedState {
   items: FeedItem[];
   drafts: Record<string, Draft>;    // streamed text (and thinking) by item id, until the final item lands
-  hasMore: boolean;
-  loaded: boolean;
+  hasMore: boolean;                  // older pages exist on the node
+  loaded: boolean;                   // first page fetched; live events apply only after this
   loadingOlder: boolean;
 }
 
+/** The drawer's one-line summary of an agent's latest message. */
 export interface Preview { text: string; ts: number; author?: string }
 
 interface AxoState {
@@ -37,7 +44,7 @@ interface AxoState {
   paired: PairedNode[];
   nodes: Record<string, NodeView>;
   nodeOrder: string[];
-  feeds: Record<string, FeedState>;
+  feeds: Record<string, FeedState>;  // by feedKey; only the open chat is kept
   previews: Record<string, Preview>;
   selected: Selection | null;
 
@@ -57,9 +64,10 @@ interface AxoState {
   wake(): void;
 }
 
+/** Key for per-agent maps. Agent ids are only unique per node. */
 export const feedKey = (nodeKey: string, agentId: string) => `${nodeKey}:${agentId}`;
 const emptyFeed = (): FeedState => ({ items: [], drafts: {}, hasMore: false, loaded: false, loadingOlder: false });
-const PAGE = 80;
+const PAGE = 80; // feed items per history page
 
 const clients = new Map<string, NodeClient>();
 const previewsLoaded = new Set<string>(); // nodeKeys whose previews were fetched since connecting
@@ -75,6 +83,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
 }
 const postCreate = <T,>(nodeKey: string, path: string, body: unknown) => guarded(() => client(nodeKey).post<T>(path, body));
 
+/** The connection for a paired node; throws if it isn't paired. */
 export function client(nodeKey: string): NodeClient {
   const c = clients.get(nodeKey);
   if (!c) throw new Error('That server is not paired.');
@@ -91,6 +100,7 @@ export const useAxo = create<AxoState>((set, get) => {
       return { feeds: { ...s.feeds, [fk]: { ...f, ...fn(f) } } };
     });
 
+  // Never let an older message (e.g. from a history page) replace a newer preview.
   const setPreview = (fk: string, p: Preview | null) => {
     if (!p) return;
     const cur = get().previews[fk];
@@ -106,6 +116,7 @@ export const useAxo = create<AxoState>((set, get) => {
     return next;
   };
 
+  // Full snapshot: on first connect, after a node restart, or when the event gap is too large to replay.
   const onState = (key: string, st: NodeState) => {
     patchNode(key, () => ({ hostname: st.hostname, projects: st.projects, teams: st.teams, agents: st.agents }));
     // Node restarted or the gap was too large: reload any feed we're showing for it.
@@ -165,6 +176,7 @@ export const useAxo = create<AxoState>((set, get) => {
     }
   };
 
+  // Replace all connections and per-node state with a fresh set for `paired`.
   const startClients = (paired: PairedNode[]) => {
     for (const c of clients.values()) c.stop();
     clients.clear();
@@ -192,6 +204,7 @@ export const useAxo = create<AxoState>((set, get) => {
     previews: {},
     selected: null,
 
+    /** Read pairing and the last opened agent from secure storage, then connect. */
     async init() {
       const [paired, last] = await Promise.all([loadNodes(), loadLast()]);
       const selected = last && paired.some((p) => p.id === last.nodeKey) ? last : null;
@@ -199,6 +212,7 @@ export const useAxo = create<AxoState>((set, get) => {
       startClients(paired);
     },
 
+    /** Replace the paired list (keeping the selection if its node is still paired) and reconnect. */
     async pair(nodes) {
       await saveNodes(nodes);
       const sel = get().selected;
@@ -215,6 +229,7 @@ export const useAxo = create<AxoState>((set, get) => {
       startClients([]);
     },
 
+    /** Open an agent's chat (or none) and remember it across launches. */
     select(sel) {
       const prev = get().selected;
       set({ selected: sel });
@@ -226,6 +241,7 @@ export const useAxo = create<AxoState>((set, get) => {
       }
     },
 
+    /** Fetch the latest page (replacing the feed and drafts), or with `older` the page before the oldest loaded item. */
     async loadFeed(nodeKey, agentId, older = false) {
       const fk = feedKey(nodeKey, agentId);
       const cur = get().feeds[fk];
@@ -320,10 +336,12 @@ export const useAxo = create<AxoState>((set, get) => {
       if (a?.teamId === teamId) get().select(null);
     },
 
+    /** Stop the agent's current turn; the process stays alive. */
     async interrupt(sel) {
       await client(sel.nodeKey).post(`/agents/${sel.agentId}/interrupt`);
     },
 
+    /** App returned to the foreground: reconnect every node now rather than after its backoff. */
     wake() {
       for (const c of clients.values()) c.wake();
     },
@@ -346,6 +364,7 @@ export function imageUrl(nodeKey: string, agentId: string, imageId: string): str
   return `${c.node.url}/api/agents/${agentId}/images/${encodeURIComponent(imageId)}?token=${encodeURIComponent(c.node.token)}`;
 }
 
+/** The selected agent from its node's state, or null while it's unknown or after it's gone. */
 export function useAgent(sel: Selection | null): Agent | null {
   return useAxo((s) => (sel ? s.nodes[sel.nodeKey]?.agents.find((a) => a.id === sel.agentId) ?? null : null));
 }

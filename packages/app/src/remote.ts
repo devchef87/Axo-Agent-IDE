@@ -1,14 +1,23 @@
 // What Axo runs on a server: preflight probe, deploy, start/stop. Every script
 // is POSIX sh sent over `ssh … sh -s`; values are interpolated with shq().
+// Used by the main process when the user adds or deploys a remote node. Script
+// output is `key=value` lines plus a sentinel (AXO_PREFLIGHT_DONE, AXO_DEPLOY_OK)
+// so a truncated or failed SSH session is never mistaken for success.
 
 import { createHash } from 'node:crypto';
 import type { PreflightCheck, PreflightResult } from '@axo/protocol';
 import { sshExec, explainSshError, type SshEnv, type SshTarget } from './ssh.ts';
 
+/** Single-quote a value for POSIX sh. */
 export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // ── Preflight ───────────────────────────────────────────────
 
+/**
+ * Read-only probe of the server: OS, the login-shell PATH, a node new enough for
+ * node:sqlite, claude and its login state, git, python3 (PTY terminals), disk,
+ * systemd/linger, any existing deploy, and whether the port is taken.
+ */
 export function preflightScript(remotePort: number): string {
   return String.raw`
 export XDG_RUNTIME_DIR="${'$'}{XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -63,6 +72,7 @@ echo AXO_PREFLIGHT_DONE
 `;
 }
 
+/** Parses `key=value` lines from script output; other lines (warnings, noise from rc files) are ignored. */
 export function parseKv(stdout: string): Record<string, string> {
   const kv: Record<string, string> = {};
   for (const line of stdout.split('\n')) {
@@ -83,6 +93,11 @@ export function nodeSupport(v: string): { status: 'pass' | 'warn' | 'fail'; flag
   return { status: 'fail', flags: [], detail: `${ver}: Axo needs node ≥ 22.13 (node:sqlite). Upgrade node on the server, e.g. nvm install 22` };
 }
 
+/**
+ * Turns preflight output into user-facing checks. `ok` is false if any check
+ * fails; warnings still allow deploy. The node path, flags and PATH found here
+ * are baked into the generated start script.
+ */
 export function evaluatePreflight(kv: Record<string, string>, remotePort: number): PreflightResult {
   const checks: PreflightCheck[] = [];
   const add = (id: string, label: string, status: PreflightCheck['status'], detail: string) => checks.push({ id, label, status, detail });
@@ -149,6 +164,7 @@ export function evaluatePreflight(kv: Record<string, string>, remotePort: number
   };
 }
 
+/** Runs the probe over SSH; an SSH failure is reported as a single failing check. */
 export async function runPreflight(env: SshEnv, t: SshTarget, remotePort: number): Promise<PreflightResult> {
   const r = await sshExec(env, t, preflightScript(remotePort), { timeoutMs: 60_000 });
   if (!r.stdout.includes('AXO_PREFLIGHT_DONE')) {
@@ -164,6 +180,7 @@ export async function runPreflight(env: SshEnv, t: SshTarget, remotePort: number
 
 // ── Deploy / start / stop ───────────────────────────────────
 
+/** Inputs to deploy(): the preflight findings plus the node bundle to upload. */
 export interface DeployParams {
   nodePath: string;
   nodeFlags: string[];
@@ -255,6 +272,11 @@ exit 0
 `;
 }
 
+/**
+ * Runs after the bundle is uploaded: verifies its sha256, stops the old node,
+ * swaps the bundle in, then installs a systemd --user unit (when allowed and linger
+ * can be enabled) or falls back to nohup, and starts the node.
+ */
 export function installScript(p: Omit<DeployParams, 'bundle'> & { sha256: string }): string {
   const unit = systemdUnit(p);
   const writeFile = (path: string, body: string, mode?: string) =>
@@ -295,6 +317,7 @@ echo AXO_DEPLOY_OK
 
 export interface DeployResult { mode: 'systemd' | 'nohup'; warnings: string[] }
 
+/** Uploads the bundle on stdin, then runs installScript(). Throws with the tail of stderr on failure. */
 export async function deploy(env: SshEnv, t: SshTarget, p: DeployParams, log: (m: string) => void = () => {}): Promise<DeployResult> {
   log('Uploading node bundle…');
   const up = await sshExec(env, t, '', {
@@ -328,6 +351,7 @@ printf 'AXO_TOKEN=%s\\n' "$(cat "$HOME/.axo/node.token")"
   return token;
 }
 
+/** Stops the remote node if deployed; a server with no deploy is a no-op. */
 export async function stopRemote(env: SshEnv, t: SshTarget): Promise<void> {
   const r = await sshExec(env, t, `[ -x "$HOME/.axo/bin/stop.sh" ] && sh "$HOME/.axo/bin/stop.sh"; exit 0`, { timeoutMs: 60_000 });
   if (r.code !== 0) throw new Error(explainSshError(r.stderr, r.code));

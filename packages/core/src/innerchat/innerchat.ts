@@ -12,7 +12,7 @@ import { HttpError } from '../util/http-error.ts';
  */
 export const LOOP_LIMIT = 20;
 export const LOOP_WINDOW_MS = 10 * 60_000;
-/** @deprecated kept for callers/tests; the limit is now rate-based (see LOOP_LIMIT). */
+/** Alias of LOOP_LIMIT: the most ask/tell messages a pair can exchange per loop window. */
 export const MAX_EXCHANGES = LOOP_LIMIT;
 /** Feed text prefix the UI keys its "pair paused" notification on. */
 export const LOOP_PAUSE_PREFIX = 'InnerChat paused:';
@@ -22,7 +22,7 @@ export const DEFAULT_ASK_TIMEOUT_MS = 110_000;
 export const MAX_ASK_TIMEOUT_MS = 570_000;
 /** How long a tell (or a timed-out ask) keeps listening for its reply. */
 const ASYNC_REPLY_MS = 6 * 60 * 60_000;
-/** A thread idle this long is closed; the next message starts a fresh one (and a fresh cap). */
+/** A thread idle this long is closed; the next message starts a fresh one (and a fresh loop count). */
 const THREAD_IDLE_MS = 30 * 60_000;
 const THREAD_HISTORY_MS = 7 * 24 * 60 * 60_000;
 /** Relayed envelopes the app hasn't delivered by then fail (the sender is told). */
@@ -60,7 +60,7 @@ interface RemotePending {
  *   the final text of the turn that read the question (no counting results to skip);
  * - threads persisted in SQLite; a thread closes after 30 min idle or when the user messages
  *   either agent; a rate-based loop breaker (LOOP_LIMIT per LOOP_WINDOW_MS) pauses runaway pairs
- *   instead of a lifetime cap, so normal coordination is never blocked;
+ *   without limiting how much a pair may coordinate over time;
  * - sender identity from the caller's agent token, never from the request body;
  * - deadlock guard that follows the whole blocked-on chain (A→B→C→A), not just direct pairs.
  */

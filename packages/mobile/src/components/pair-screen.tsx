@@ -1,3 +1,4 @@
+// Pairing and server list. Shown on first launch (nothing paired) and from the drawer's "Servers & pairing".
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Text, TextInput } from './text.tsx';
@@ -10,7 +11,10 @@ import { C, HAIR } from '../theme.ts';
 import { ConnDot } from './ui.tsx';
 import { showDialog } from './dialog.tsx';
 
-/** Scan the desktop's "Pair phone" QR (or paste its text). Re-pairing replaces the server list. */
+/**
+ * Scan the desktop's "Pair phone" QR (or paste its text). Re-pairing replaces the server list.
+ * `onDone` is set when opened from the chat (Settings); without it this is the first-run screen.
+ */
 export function PairScreen({ onDone }: { onDone?: () => void }) {
   const insets = useSafeAreaInsets();
   const [perm, requestPerm] = useCameraPermissions();
@@ -18,7 +22,7 @@ export function PairScreen({ onDone }: { onDone?: () => void }) {
   const [paste, setPaste] = useState(false);
   const [pasted, setPasted] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const handled = useRef(false);
+  const handled = useRef(false); // the scanner fires repeatedly for one code; accept only the first until it fails
   const paired = useAxo((s) => s.paired);
   const nodes = useAxo((s) => s.nodes);
   const pair = useAxo((s) => s.pair);
@@ -118,6 +122,7 @@ export function PairScreen({ onDone }: { onDone?: () => void }) {
   );
 }
 
+/** Full-width pill button; `primary` is the filled one. */
 function Button({ label, onPress, primary, disabled }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={disabled}

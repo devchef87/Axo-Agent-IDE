@@ -26,8 +26,8 @@ export interface RotationConfig {
 }
 
 export const DEFAULT_ROTATION: RotationConfig = {
-  // Off: Claude Code compacts its own context, and our context reading pins near 100% after a couple of
-  // compactions, so this fired constantly. Automatic refresh is for real trouble (degraded, ceiling).
+  // Off: Claude Code compacts its own context, and the context reading sits near 100% after a couple of
+  // compactions, so a context trigger would fire constantly. Automatic refresh is for real trouble (degraded, ceiling).
   contextPct: Number.POSITIVE_INFINITY,
   minCompactions: 2,
   tokenCeiling: 5_000_000,

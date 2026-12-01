@@ -6,6 +6,12 @@ import { Button, cn, Modal } from '../ui.tsx';
 import { serversApi, useServers } from './use-servers.ts';
 import { AddServer } from './add-server.tsx';
 
+/*
+ * Servers modal (Electron only). Remote servers are managed by the main process over the system
+ * ssh: it uploads the bundled axo-node build, starts it, and tunnels its API. This panel renders
+ * the main process's ServersSnapshot (via the useServers store) and invokes its actions.
+ */
+
 /** Settings → Servers: add, preflight, deploy, connect, update, remove. */
 export function ServersPanel() {
   const open = useAxo((s) => s.ui.servers);
@@ -13,7 +19,8 @@ export function ServersPanel() {
   const snap = useServers((s) => s.snap);
   const start = useServers((s) => s.start);
   const [adding, setAdding] = useState(false);
-  useEffect(() => { if (open) start(); }, [open, start]);
+  useEffect(() => { if (open) start(); }, [open, start]); // begin receiving snapshots from the main process
+  // With no servers configured yet, open straight into the add form.
   useEffect(() => { if (open && snap && snap.servers.length === 0) setAdding(true); }, [open, snap]);
 
   const close = () => { setUi({ servers: false }); setAdding(false); };
@@ -50,6 +57,7 @@ export function ServersPanel() {
   );
 }
 
+/** The local node: always connected; offers a restart when the app bundles a newer build. */
 function LocalRow({ snap }: { snap: ServersSnapshot }) {
   const { local } = snap;
   const api = serversApi()!;
@@ -90,6 +98,10 @@ const PHASE: Record<ServerPhase, { label: string; dot: string }> = {
   error: { label: 'error', dot: 'bg-danger' },
 };
 
+/**
+ * One remote server: phase, address, running build, and its actions (preflight, deploy/update,
+ * connect/disconnect, remove). Per-action progress comes from `useServers().pending`.
+ */
 function ServerRow({ view, bundledBuild }: { view: ServerView; bundledBuild: string }) {
   const { config: c, status: st } = view;
   const pending = useServers((s) => s.pending[c.id]);
@@ -184,6 +196,7 @@ function ServerRow({ view, bundledBuild }: { view: ServerView; bundledBuild: str
   );
 }
 
+/** Preflight check results, one row per check. */
 function Checks({ result }: { result: PreflightResult }) {
   return (
     <div className="mt-1 overflow-hidden rounded border border-border-subtle">
@@ -200,6 +213,7 @@ function Checks({ result }: { result: PreflightResult }) {
   );
 }
 
+/** Running node build; `stale` when it is older than the build bundled with this app. */
 function VersionTag({ build, stale }: { build?: string; stale: boolean }) {
   if (!build) return null;
   return (

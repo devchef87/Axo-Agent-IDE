@@ -6,6 +6,11 @@ import { endAgentDrag, isAgentDrag, readAgentDrop, useDrag } from '../lib/dnd.ts
 import { ChatPane, Empty } from './chat-pane.tsx';
 import { cn, Kbd } from './ui.tsx';
 
+/*
+ * The Fleet view: up to MAX_PANES ChatPanes laid out from `useAxo().layout` (panes, flex sizes,
+ * focused index). Agents dragged from the sidebar can replace a pane or open a new split.
+ */
+
 /** Fleet: 1–3 chat panes side by side with resizable dividers. */
 export function Fleet() {
   const layout = useAxo((s) => s.layout);
@@ -13,7 +18,7 @@ export function Fleet() {
   const dragging = useDrag((s) => s.agent);
   const row = useRef<HTMLDivElement>(null);
   const multi = layout.panes.length > 1;
-  const canSplit = layout.panes.length < MAX_PANES && layout.panes.every(Boolean);
+  const canSplit = layout.panes.length < MAX_PANES && layout.panes.every(Boolean); // an empty pane is filled first
 
   return (
     <div ref={row} className="relative flex h-full min-w-0 flex-1">
@@ -36,6 +41,10 @@ export function Fleet() {
   );
 }
 
+/**
+ * Flex container for one pane (`grow` is its share of the row). Any mouse-down or focus inside
+ * marks it focused; during an agent drag it shows a drop overlay that replaces its contents.
+ */
 function PaneSlot({ index, grow, children }: { index: number; grow: number; children: React.ReactNode }) {
   const focusPane = useAxo((s) => s.focusPane);
   const openInPane = useAxo((s) => s.openInPane);
@@ -79,6 +88,7 @@ function PaneSlot({ index, grow, children }: { index: number; grow: number; chil
   );
 }
 
+/** Drop target on the right edge, shown while dragging an agent when another split fits. */
 function SplitDropZone({ onDrop }: { onDrop: (sel: NonNullable<ReturnType<typeof readAgentDrop>>) => void }) {
   const [over, setOver] = useState(false);
   return (
@@ -95,8 +105,12 @@ function SplitDropZone({ onDrop }: { onDrop: (sel: NonNullable<ReturnType<typeof
   );
 }
 
-const KEY_STEP = 0.03;
+const KEY_STEP = 0.03; // fraction of the row width per arrow-key press
 
+/**
+ * Draggable, keyboard-accessible divider between pane `index` and `index + 1`. Drag deltas are
+ * applied incrementally as fractions of the row width; Enter, Home or double-click resets sizes.
+ */
 function Divider({ index, row }: { index: number; row: React.RefObject<HTMLDivElement | null> }) {
   const resize = useAxo((s) => s.resizePanes);
   const reset = useAxo((s) => s.resetPaneSizes);

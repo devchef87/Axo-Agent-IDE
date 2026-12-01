@@ -20,11 +20,18 @@ import { startTerminalSync, useTerminals } from './stores/terminals.ts';
 import { WatchesView } from './components/watches/watches-view.tsx';
 import { useActiveWatchCount, useWatchSync } from './stores/watches.ts';
 
+/*
+ * Root of the renderer. Owns the window chrome (title bar, status bar), switches between the
+ * Fleet, Editor and Watches views from `useAxo().view`, mounts the app-wide dialogs, and starts
+ * the long-lived background syncs (node connections, notifications, terminals, watches).
+ */
+
+/** Top-level layout; mounted once by main.tsx. */
 export function App() {
   const init = useAxo((s) => s.init);
   const drawer = useAxo((s) => s.ui.drawer);
   const view = useAxo((s) => s.view);
-  useEffect(() => { void init(); }, [init]);
+  useEffect(() => { void init(); }, [init]); // connects to every known node and opens their WS streams
   useEffect(() => { startNotifications(); }, []);
   useEffect(() => startTerminalSync(), []);
   useGlobalShortcuts();
@@ -133,6 +140,11 @@ function TitleBar() {
   );
 }
 
+/**
+ * App-wide keyboard shortcuts on window keydown. ⌘K always toggles the palette (unless a
+ * different modal is open); everything else is suppressed while any modal is open.
+ * ⌃` is checked first so it works even with focus inside a terminal.
+ */
 function useGlobalShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -169,6 +181,7 @@ const THEME_OPTIONS: { pref: ThemePref; label: string; icon: typeof Sun }[] = [
   { pref: 'dark', label: 'Dark', icon: Moon },
 ];
 
+/** System / light / dark segmented control in the status bar. */
 function ThemeToggle() {
   const pref = useTheme((s) => s.pref);
   const theme = useTheme((s) => s.theme);
@@ -222,6 +235,7 @@ function AccentPicker() {
   );
 }
 
+/** Connection dot and name for one node; the tooltip carries the error or status and version. */
 function NodeStatus({ nodeKey }: { nodeKey: string }) {
   const node = useAxo((s) => s.nodes[nodeKey]);
   return (
@@ -232,6 +246,7 @@ function NodeStatus({ nodeKey }: { nodeKey: string }) {
   );
 }
 
+/** Status-bar button that shows/hides the terminal panel, with a count of live (not exited) tabs. */
 function TerminalToggle({ className }: { className: string }) {
   const open = useTerminals((s) => s.open);
   const count = useTerminals((s) => s.tabs.filter((t) => !t.exited).length);
@@ -243,6 +258,7 @@ function TerminalToggle({ className }: { className: string }) {
   );
 }
 
+/** Bottom bar: per-node connection status, working-agent count across all nodes, watches, terminal and theme. */
 function StatusBar() {
   const nodes = useAxo((s) => s.nodes);
   const order = useAxo((s) => s.nodeOrder);

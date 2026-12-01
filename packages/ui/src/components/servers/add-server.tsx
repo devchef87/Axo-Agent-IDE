@@ -4,7 +4,13 @@ import type { SshHostEntry } from '@axo/protocol';
 import { Button, cn, Field, inputCls } from '../ui.tsx';
 import { serversApi, useServers } from './use-servers.ts';
 
-/** Add from ~/.ssh/config (one click) or by hand. Adding runs preflight right away. */
+// "Add server" form inside the Servers panel. Talks to the Electron main process through the
+// servers bridge (serversApi); the server list itself lives in the useServers store.
+
+/**
+ * Add from ~/.ssh/config (one click) or by hand. Adding runs preflight right away.
+ * `existing` holds the hosts already configured, so their ~/.ssh/config entries show as added.
+ */
 export function AddServer({ onDone, existing }: { onDone: () => void; existing: string[] }) {
   const api = serversApi()!;
   const run = useServers((s) => s.run);
@@ -26,6 +32,7 @@ export function AddServer({ onDone, existing }: { onDone: () => void; existing: 
       onDone();
       void run(cfg.id, 'preflight', () => api.preflight(cfg.id));
     } catch (e: any) {
+      // Strip Electron's IPC wrapper so the user sees the main process's own message.
       setError(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     } finally {
       setBusy(false);

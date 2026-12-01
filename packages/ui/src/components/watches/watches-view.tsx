@@ -7,8 +7,15 @@ import { useWatchStore, watchRows } from '../../stores/watches.ts';
 import { formatAgo } from '../../lib/agent-form.ts';
 import { Button, cn, formatDuration } from '../ui.tsx';
 
+/*
+ * The Watches view: background commands agents start with `axo watch` (run a command, or wait
+ * until a condition holds), across every node. Watch lists come from the useWatchStore (synced
+ * from each node); the detail panel tails output and can cancel or rerun via the node's REST API.
+ */
+
 type Filter = 'active' | 'finished' | 'all';
 
+/** List of watches with an active/finished/all filter and a resizable detail panel for the selected one. */
 export function WatchesView() {
   const byNode = useWatchStore((s) => s.byNode);
   const rows = useMemo(() => watchRows(byNode), [byNode]);
@@ -21,7 +28,8 @@ export function WatchesView() {
   const shown = filter === 'all' ? rows : filter === 'active' ? active : rows.filter((r) => r.watch.status !== 'active');
   const selected = rows.find((r) => `${r.nodeKey}:${r.watch.id}` === sel) ?? null;
 
-  // If nothing is running, show recent ones rather than an empty list.
+  // On first data only: if nothing is running, show recent ones rather than an empty list.
+  // Later changes leave the user's filter alone.
   const initial = useRef(true);
   useEffect(() => {
     if (initial.current && rows.length) { initial.current = false; if (!active.length) setFilter('all'); }
@@ -59,6 +67,7 @@ export function WatchesView() {
                         <span className="block truncate font-mono text-2xs text-faint">{w.mode === 'until' ? `until ${w.until}` : w.command}</span>
                       </span>
                       <span className="shrink-0 text-right text-2xs text-muted">
+                        {/* Watches without an agent were started by a team's setup step. */}
                         <span className="block">{w.agentName ?? 'team setup'}{multiNode ? ` · ${nodes[nodeKey]?.name}` : ''}</span>
                         <span className="block text-faint"><Elapsed w={w} /></span>
                       </span>
@@ -75,6 +84,7 @@ export function WatchesView() {
   );
 }
 
+/** Status icon: spinner while active, otherwise by outcome. */
 function WatchIcon({ w }: { w: Watch }) {
   if (w.status === 'active') return <Loader2 size={14} className="shrink-0 animate-spin text-working" aria-label="running" />;
   if (w.status === 'cancelled') return <Ban size={14} className="shrink-0 text-faint" aria-label="cancelled" />;
@@ -84,6 +94,7 @@ function WatchIcon({ w }: { w: Watch }) {
   return <XCircle size={14} className="shrink-0 text-danger" aria-label={o ?? w.status} />;
 }
 
+/** "running 1m 20s" while active (ticks every second); otherwise "how long ago · duration". */
 function Elapsed({ w }: { w: Watch }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -98,6 +109,7 @@ function Elapsed({ w }: { w: Watch }) {
 
 const OUTCOME: Record<string, string> = { success: 'Succeeded', failure: 'Failed', timeout: 'Timed out', error: 'Error' };
 
+/** Detail panel: command, agent, cwd, outcome, and the last 64 KB of output. */
 function WatchDetail({ nodeKey, watch: w }: { nodeKey: string; watch: Watch }) {
   const client = useAxo((s) => s.client);
   const [output, setOutput] = useState<string | null>(null);
@@ -117,6 +129,7 @@ function WatchDetail({ nodeKey, watch: w }: { nodeKey: string; watch: Watch }) {
     return () => { live = false; clearInterval(t); };
   }, [client, nodeKey, w.id, w.status]);
 
+  // Follow the tail while the user is at (or within 40px of) the bottom; scrolling up stops following.
   useEffect(() => {
     const el = pre.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;

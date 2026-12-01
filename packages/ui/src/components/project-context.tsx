@@ -5,6 +5,12 @@ import { useAxo } from '../stores/store.ts';
 import { Prose } from './feed/feed.tsx';
 import { Button, cn, Modal } from './ui.tsx';
 
+/*
+ * Modal showing a project's journalist-maintained context (GET /projects/:id/context): the
+ * project map and the decision log. Opens when `useAxo().ui.context` is set and reloads when
+ * the project's journal revision bumps over WS.
+ */
+
 type Doc = 'map' | 'decisions';
 const LABEL: Record<Doc, string> = { map: 'Project map', decisions: 'Decisions' };
 const EMPTY: Record<Doc, string> = {
@@ -24,6 +30,7 @@ export function ProjectContextDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Reset only when the project changes, not on every new `target` object.
   useEffect(() => { if (target) { setCtx(null); setError(null); setTab('map'); } }, [target?.nodeKey, target?.projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

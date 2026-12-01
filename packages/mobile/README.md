@@ -1,7 +1,7 @@
 # Axo Mobile (Android)
 
 A small chat client for Axo agents: a drawer to pick server → team → agent, a live chat, send, and Stop.
-It talks to each Axo node directly over Tailscale. Spec: `docs/MOBILE.md`.
+It talks to each Axo node directly over Tailscale. Design: `docs/MOBILE.md`.
 
 This package is **not** an npm workspace member (React Native would weigh down every root install).
 It has its own `node_modules` and uses `@axo/protocol` as types only (`import type`, via tsconfig `paths`).
@@ -35,7 +35,7 @@ Issue a device token on a node (node token from `~/.axo/node.token`), then paste
 ```
 curl -s -X POST http://127.0.0.1:31500/api/devices -H "Authorization: Bearer $(cat ~/.axo/node.token)" \
   -H 'Content-Type: application/json' -d '{"name":"Pixel"}'
-# → paste: {"v":1,"nodes":[{"id":"spark","name":"Spark","url":"http://100.x.y.z:31500","token":"<token>"}]}
+# → paste: {"v":1,"nodes":[{"id":"gpu-1","name":"GPU server","url":"http://100.x.y.z:31500","token":"<token>"}]}
 ```
 
 Cleartext HTTP is enabled app-wide (Android's network security config can't express a CIDR range);

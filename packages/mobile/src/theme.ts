@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 
-// Axo dark theme: quiet and monochrome, like Claude or Gemini. Material 3 dark greys from seed #6C7BFF with the
-// neutral variant, so everything reads as grey. Colour only where it means something (errors, working, links).
+// Axo dark theme: quiet and monochrome, so the conversation is the focus. Material 3 dark greys from seed #6C7BFF
+// with the neutral variant, so everything reads as grey. Colour only where it means something (errors, working, links).
 export const C = {
   bg: '#131416',            // page and header
   panel: '#1A1B1E',         // side drawer

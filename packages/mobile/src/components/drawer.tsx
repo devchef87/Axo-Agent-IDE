@@ -1,3 +1,4 @@
+// Navigation drawer: every paired server, its teams and their agents, plus New agent / New team and pairing.
 import { useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, Dimensions, Easing, Pressable, ScrollView, View } from 'react-native';
 import { Text } from './text.tsx';
@@ -26,13 +27,14 @@ export function Drawer({ open, onClose, onPair, onCreate }: { open: boolean; onC
   // Servers and teams start collapsed every time the app opens; tap a header to open it.
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (k: string) => setExpanded((e) => ({ ...e, [k]: !e[k] }));
-  useTick(open, 30_000);
+  useTick(open, 30_000); // keeps the "5 min ago" stamps fresh while open
   // New things default to where you are: the open agent's project and team.
   const here = (): Omit<CreateTarget, 'kind'> => {
     const a = selected ? nodes[selected.nodeKey]?.agents.find((x) => x.id === selected.agentId) : undefined;
     return a && selected ? { nodeKey: selected.nodeKey, projectId: a.projectId, teamId: a.teamId } : {};
   };
 
+  // Slide in or out; while open, fetch previews and let Android back close the drawer.
   useEffect(() => {
     Animated.timing(x, { toValue: open ? 0 : -WIDTH, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     if (!open) return;
@@ -42,7 +44,7 @@ export function Drawer({ open, onClose, onPair, onCreate }: { open: boolean; onC
   }, [open, x, onClose, loadPreviews]);
 
   // Previews for a node that came online while the drawer is open.
-  const online = nodeOrder.filter((k) => nodes[k]?.status === 'online').join(',');
+  const online = nodeOrder.filter((k) => nodes[k]?.status === 'online').join(','); // string, so the effect reruns only when the set changes
   useEffect(() => { if (open) loadPreviews(); }, [open, online, loadPreviews]);
 
   const backdrop = x.interpolate({ inputRange: [-WIDTH, 0], outputRange: [0, 1] });
@@ -79,6 +81,10 @@ export function Drawer({ open, onClose, onPair, onCreate }: { open: boolean; onC
   );
 }
 
+/**
+ * One server: a collapsible header with its connection state, then its teams (archived ones hidden), each
+ * collapsible with its agents. Offline servers stay listed, dimmed, with editing disabled.
+ */
 function NodeSection({ node, onPicked, onCreate, expanded, toggle }: {
   node: NodeView; onPicked: () => void; onCreate: (t: CreateTarget) => void; expanded: Record<string, boolean>; toggle: (k: string) => void;
 }) {
@@ -88,7 +94,7 @@ function NodeSection({ node, onPicked, onCreate, expanded, toggle }: {
   const teams = node.teams.filter((t) => !t.archivedAt).sort((a, b) => a.createdAt - b.createdAt);
   const projectName = (t: Team) => node.projects.find((p) => p.id === t.projectId)?.name;
   const byTeam = (t: Team) => node.agents.filter((a) => a.teamId === t.id).sort((a, b) => a.createdAt - b.createdAt);
-  const visible = node.agents.filter((a) => teams.some((t) => t.id === a.teamId));
+  const visible = node.agents.filter((a) => teams.some((t) => t.id === a.teamId)); // agents of archived teams are not counted
   const showProject = new Set(teams.map((t) => t.projectId)).size > 1;
   const status = node.status === 'unauthorized' ? 'unpaired' : node.status === 'connecting' ? 'connecting…' : offline ? 'offline' : null;
 
@@ -154,6 +160,7 @@ function Summary({ agents }: { agents: Agent[] }) {
   );
 }
 
+/** Agent row: status dot, name, and its last message (or its error, or its role). Long-press to delete. */
 function AgentRow({ nodeKey, agent, onPicked, canEdit }: { nodeKey: string; agent: Agent; onPicked: () => void; canEdit: boolean }) {
   const preview = usePreview(nodeKey, agent);
   const active = useAxo((s) => s.selected?.nodeKey === nodeKey && s.selected.agentId === agent.id);
@@ -184,6 +191,7 @@ function AgentRow({ nodeKey, agent, onPicked, canEdit }: { nodeKey: string; agen
   );
 }
 
+/** Row in the drawer's + menu. */
 function MenuRow({ icon, label, hint, onPress }: { icon: 'user-plus' | 'users'; label: string; hint: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 11, backgroundColor: pressed ? C.hover : undefined })}>

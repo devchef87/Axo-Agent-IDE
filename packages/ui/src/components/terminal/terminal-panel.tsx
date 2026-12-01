@@ -10,6 +10,12 @@ import { terminalFont, terminalTheme } from '../../lib/terminal-theme.ts';
 import { useTheme } from '../../lib/theme.ts';
 import { cn, IconButton, useDismiss } from '../ui.tsx';
 
+/*
+ * Terminal panel: tabs of shells running on any node (PTY sessions owned by axo-node), each
+ * rendered with xterm.js over a per-session WebSocket. Tab list, open state and height live in
+ * the useTerminals store; this module owns the xterm instances and their sockets.
+ */
+
 /** Bottom panel (⌃` / ⌘J). Stays mounted while hidden so shells keep their screen and socket. */
 export function TerminalPanel() {
   const open = useTerminals((s) => s.open);
@@ -19,6 +25,7 @@ export function TerminalPanel() {
   const error = useTerminals((s) => s.error);
   const panel = useRef<HTMLDivElement>(null);
 
+  // Drag the top edge; the panel always leaves at least 120px of the main area above it.
   const startResize = (e: RPointerEvent) => {
     e.preventDefault();
     const startY = e.clientY, startH = height;
@@ -67,6 +74,7 @@ export function TerminalPanel() {
   );
 }
 
+/** Tab strip plus new/kill/hide controls. Server names prefix tabs once any tab is not on the local node. */
 function TerminalBar({ tabs, active }: { tabs: TermTab[]; active: string | null }) {
   const nodes = useAxo((s) => s.nodes);
   const multiNode = new Set(tabs.map((t) => t.nodeKey)).size > 1 || tabs.some((t) => t.nodeKey !== 'local');
@@ -171,6 +179,7 @@ function NewTerminalButton() {
   );
 }
 
+/** Row in the new-terminal picker. */
 function MenuItem({ label, hint, onClick }: { label: string; hint?: string; onClick: () => void }) {
   return (
     <button role="menuitem" onClick={onClick} className="flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-secondary hover:bg-hover hover:text-primary cursor-pointer">
@@ -211,7 +220,8 @@ function TerminalView({ tab, shown }: { tab: TermTab; shown: boolean }) {
     term.open(el);
     const fit = () => { if (el.clientWidth > 0 && el.clientHeight > 0) { try { fitAddon.fit(); } catch { /* not laid out yet */ } } };
 
-    // App shortcuts (⌘K, ⌘E, ⌘1…) pass through; ⌘C copies the selection; ⌘V pastes natively.
+    // xterm never consumes ⌘ combos: app shortcuts (⌘K, ⌘E, ⌘1…) reach the window handler, ⌘C copies
+    // the selection, ⌘A selects all, and ⌘V falls through to the browser's native paste.
     term.attachCustomKeyEventHandler((e) => {
       if (!e.metaKey) return true;
       if (e.type === 'keydown' && e.key === 'c' && term.hasSelection()) { void navigator.clipboard.writeText(term.getSelection()); return false; }
@@ -223,6 +233,7 @@ function TerminalView({ tab, shown }: { tab: TermTab; shown: boolean }) {
     let disposed = false;
     let retry = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // Input and output are binary frames; text frames are JSON control messages (resize out, exit in).
     const send = (data: string | Uint8Array) => { if (ws?.readyState === WebSocket.OPEN) ws.send(data); };
     const sendSize = () => send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
 
@@ -262,7 +273,7 @@ function TerminalView({ tab, shown }: { tab: TermTab; shown: boolean }) {
             if (disposed) return;
             if (!list.some((t) => t.id === tab.id)) { useTerminals.getState().forget(tab.key); return; }
             setStatus('waiting');
-            timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++));
+            timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++)); // exponential backoff, capped at 10s
           },
           () => { if (!disposed) { setStatus('waiting'); timer = setTimeout(connect, Math.min(10_000, 500 * 2 ** retry++)); } },
         );
@@ -270,6 +281,7 @@ function TerminalView({ tab, shown }: { tab: TermTab; shown: boolean }) {
     };
 
     const dataSub = term.onData((d) => send(enc.encode(d)));
+    // onBinary carries raw bytes as a latin-1 string (e.g. some mouse reports); send them unencoded.
     const binSub = term.onBinary((d) => send(Uint8Array.from(d, (ch) => ch.charCodeAt(0) & 0xff)));
     const resizeSub = term.onResize(() => sendSize());
     const ro = new ResizeObserver(() => fit());
@@ -296,6 +308,7 @@ function TerminalView({ tab, shown }: { tab: TermTab; shown: boolean }) {
 
   useEffect(() => { if (termRef.current) termRef.current.term.options.theme = terminalTheme(theme); }, [theme]);
 
+  // Refit and focus when the tab becomes visible or focus is requested (focusRev), after layout settles.
   useEffect(() => {
     if (!shown || !termRef.current) return;
     const { term, fit } = termRef.current;

@@ -1,6 +1,9 @@
 // axo: the CLI agents use to reach their team. Zero dependencies (node builtins only).
 // Identity comes from the environment the node gives every agent:
 //   AXO_NODE_URL  node base URL      AXO_TOKEN  this agent's token      AXO_AGENT_ID  this agent's id
+// The node installs it as <home>/bin/axo (see core/src/teams/bin.ts) and puts that
+// directory first on every agent's PATH. Agents call it from Claude's Bash tool, so
+// output is plain text written for the model to read, and errors go to stderr.
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AskRes, CreateWatchRes, MeRes, TellRes, Watch, WhoRes } from '@axo/protocol';
@@ -29,6 +32,7 @@ Address agents as name (same project), name@team, or name@server (another server
 
 interface Args { _: string[]; flags: Record<string, string | true> }
 
+/** `--flag value`, `--flag=value` and bare `--flag` (true); everything else is positional. */
 function parse(argv: string[]): Args {
   const out: Args = { _: [], flags: {} };
   for (let i = 0; i < argv.length; i++) {
@@ -62,6 +66,7 @@ function parseDuration(s: string): number {
 
 // ── http ────────────────────────────────────────────────────
 
+/** Non-2xx reply from the node; `message` is the node's `error` field when present. */
 class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -120,6 +125,7 @@ const dot = (s: string) => (s === 'working' ? '●' : s === 'idle' || s === 'sta
 
 // ── commands ────────────────────────────────────────────────
 
+/** Lists reachable agents in this project, plus connected servers for name@server addressing. */
 async function who(): Promise<void> {
   const res = await api<WhoRes>('GET', '/innerchat/who');
   const others = res.agents.filter((a) => !a.you);
@@ -139,6 +145,10 @@ async function who(): Promise<void> {
   console.log('axo tell <name> "<message>"   returns immediately');
 }
 
+/**
+ * Blocking question: the node holds the request until the target's turn answers it
+ * or the timeout passes. The default stays under the Bash tool's 2-minute timeout.
+ */
 async function ask(a: Args): Promise<void> {
   const usage = 'axo ask <agent> "<question>" [--timeout 5m]';
   const to = need(a._[1], usage);
@@ -154,6 +164,7 @@ async function ask(a: Args): Promise<void> {
   if (res.exchangesRemaining <= 5) process.stderr.write(`axo: rapid back-and-forth detected; ${res.exchangesRemaining} more quick message(s) before this pair is paused as a loop\n`);
 }
 
+/** Fire-and-forget message; a reply, if any, is delivered to this agent as a new message. */
 async function tell(a: Args): Promise<void> {
   const usage = 'axo tell <agent> "<message>"';
   const to = need(a._[1], usage);
@@ -174,6 +185,11 @@ function fmtWatch(w: Watch): string {
   return `  ${w.id}  ${w.status}${res}  ${w.mode === 'until' ? 'until' : 'run'}: ${w.label}  (${age}m ago)`;
 }
 
+/**
+ * `watch ls` / `watch cancel <id>`, or create a watch: a detached command, an
+ * --until poll, or a --cron/--every scheduled message. The node wakes the agent
+ * with a message when it fires, so the agent should end its turn rather than wait.
+ */
 async function watch(a: Args): Promise<void> {
   const sub = a._[1];
   if (sub === 'ls' && a._.length === 2) {
@@ -234,6 +250,7 @@ async function status(): Promise<void> {
   for (const w of me.watches) console.log(fmtWatch(w));
 }
 
+/** Self-requested rotation: the node hands off to a fresh session at the next turn boundary. */
 async function rotate(a: Args): Promise<void> {
   const id = env('AXO_AGENT_ID');
   const note = typeof a.flags.note === 'string' ? a.flags.note : undefined;

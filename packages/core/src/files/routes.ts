@@ -1,3 +1,6 @@
+// HTTP binding for files.ts. Resolves which directory a request targets and
+// publishes files:changed after every mutation so other open editors refresh.
+
 import type { CreateFileReq, RenameFileReq, UploadReq, WriteFileReq } from '@axo/protocol';
 import type { Router } from '../api/server.ts';
 import { RawResponse } from '../api/server.ts';
@@ -9,6 +12,8 @@ import * as F from './files.ts';
 export function registerFileRoutes(r: Router, node: Node): void {
   const { store, bus } = node;
 
+  // Precedence: ?agent= over ?team= over the project root. A team without its own
+  // worktree (shared/direct mode) works in the project directory.
   const rootFor = (projectId: string, query: URLSearchParams): string => {
     const p = store.getProject(projectId);
     if (!p) throw new HttpError(404, 'project not found');

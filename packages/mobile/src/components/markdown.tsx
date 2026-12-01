@@ -5,16 +5,19 @@ import { Text } from './text.tsx';
 import { marked, type Token, type Tokens } from 'marked';
 import { C, mono, TYPE } from '../theme.ts';
 
-// A small Markdown renderer over marked's lexer: no WebView, no native module.
+// A small Markdown renderer for agent replies, built on marked's lexer: no WebView, no native module.
 // Reads like a document: body 16 at 1.5, headings near body size (18 / 17 / 16) with weight 600 for hierarchy.
+// Covers GFM blocks (headings, lists with task boxes, code, tables, quotes, rules); raw HTML shows as dim text.
 
 const SIZE = TYPE.body;
 const em = (n: number) => Math.round(n * SIZE * 10) / 10;
 const BASE: TextStyle = { color: C.body, fontSize: SIZE, lineHeight: TYPE.bodyLine, fontWeight: '400' };
 const HEADING: Record<number, number> = { 1: 18, 2: 17 };
+// marked's lexer HTML-escapes text and codespans; decode the common entities back for display.
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => ENTITIES[m] ?? m);
 
+/** Renders Markdown as native Text/View. Falls back to the raw text if the lexer throws. Memoised on `text`. */
 export const Markdown = memo(function Markdown({ text, color }: { text: string; color?: string }) {
   const tokens = useMemo(() => {
     try { return marked.lexer(text, { gfm: true }); } catch { return null; }
@@ -35,6 +38,10 @@ function gapBefore(type: string, prev: string | null, tight = false): number {
   return em(0.75);
 }
 
+/**
+ * Block tokens to views. Consecutive inline tokens are buffered and flushed as one paragraph. `tight` is set inside
+ * list items, where blocks sit closer together.
+ */
 function blocks(tokens: Token[], base: TextStyle, key: string, tight = false): ReactNode[] {
   const out: ReactNode[] = [];
   let prev: string | null = null;
@@ -142,6 +149,7 @@ function blocks(tokens: Token[], base: TextStyle, key: string, tight = false): R
   return out;
 }
 
+/** Inline tokens to nested Text. Spans repeat `base.fontWeight` so they keep the enclosing block's weight (e.g. inside a heading). */
 function inlines(tokens: Token[] | undefined, base: TextStyle, key: string): ReactNode[] {
   if (!tokens) return [];
   return tokens.map((t, i) => {

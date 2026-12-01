@@ -9,9 +9,10 @@ import { useAxo, type Selection } from '../lib/store.ts';
 import { C, HAIR } from '../theme.ts';
 import { Text, TextInput } from './text.tsx';
 
-// New team / new agent, the phone versions of the desktop's dialogs (packages/ui/src/components/dialogs.tsx):
-// same fields, same requests (POST /teams, POST /agents), laid out as full-screen sheets with tap targets.
+// New team / new agent sheets: the phone versions of the desktop's dialogs (packages/ui/src/components/dialogs.tsx),
+// with the same fields and requests (POST /teams, POST /agents), laid out as full-screen sheets with large tap targets.
 
+// Same lists as the desktop dialogs. Model ids go to the agent's claude process as --model.
 const ROLES = ['fullstack', 'backend', 'frontend', 'devops', 'testing', 'research', 'docs'];
 const MODELS = [{ id: 'claude-fable-5-2', label: 'Fable 5.2' }, { id: 'claude-fable-5-1', label: 'Fable 5.1' }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }];
 const TEAM_MODES: { mode: TeamMode; label: string; hint: string }[] = [
@@ -22,7 +23,7 @@ const TEAM_MODES: { mode: TeamMode; label: string; hint: string }[] = [
 /** What the sheet opens with: where to create, and (for agents) which team. */
 export interface CreateTarget { kind: 'agent' | 'team'; nodeKey?: string; projectId?: string; teamId?: string }
 
-/** Projects on servers that are online, as "server|project" choices. */
+/** Projects on online servers, as "nodeKey|projectId" choices; labels include the server name only when more than one is online. */
 function useProjects() {
   const nodes = useAxo((s) => s.nodes);
   const nodeOrder = useAxo((s) => s.nodeOrder);
@@ -34,13 +35,17 @@ function useProjects() {
   }, [nodes, nodeOrder]);
 }
 
+/**
+ * Full-screen modal for creating a team or an agent. `target` opens it (null closes it); creating a team with
+ * "Add an agent to it next" switches the same sheet to New agent in that team.
+ */
 export function CreateSheet({ target, onClose, onCreatedAgent }: {
   target: CreateTarget | null;
   onClose: () => void;
   onCreatedAgent: (sel: Selection) => void;
 }) {
   const [step, setStep] = useState<CreateTarget | null>(target);
-  useEffect(() => setStep(target), [target]);
+  useEffect(() => setStep(target), [target]); // local step so New team can hand over to New agent
   useEffect(() => {
     if (!step) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
@@ -54,6 +59,7 @@ export function CreateSheet({ target, onClose, onCreatedAgent }: {
   );
 }
 
+/** New agent form. A new agent opens in the chat once created. */
 function NewAgent({ target, onClose, onCreated }: { target: CreateTarget; onClose: () => void; onCreated: (sel: Selection) => void }) {
   const projects = useProjects();
   const nodes = useAxo((s) => s.nodes);
@@ -119,6 +125,7 @@ function NewAgent({ target, onClose, onCreated }: { target: CreateTarget; onClos
   );
 }
 
+/** New team form. Non-git projects always get mode 'direct'; the branch base applies only to worktree teams. */
 function NewTeam({ target, onClose, onNext }: { target: CreateTarget; onClose: () => void; onNext: (next: CreateTarget) => void }) {
   const projects = useProjects();
   const createTeam = useAxo((s) => s.createTeam);
@@ -152,6 +159,7 @@ function NewTeam({ target, onClose, onNext }: { target: CreateTarget; onClose: (
       else onClose();
     } catch (e: any) {
       const m = String(e?.message ?? '');
+      // Map the node's validation errors to wording that fits the form.
       setError(/already exists/i.test(m) ? 'A team with that name already exists in this project.'
         : /team name/i.test(m) ? 'Use up to 40 letters, numbers, spaces, . _ or -.' : m || 'Could not create the team.');
     } finally {
@@ -207,6 +215,7 @@ function NewTeam({ target, onClose, onNext }: { target: CreateTarget; onClose: (
   );
 }
 
+/** Sheet chrome: close button and title, keyboard-aware scrolling body, and a pinned action button. */
 function Sheet({ title, onClose, action, onAction, busy, disabled, error, children }: {
   title: string; onClose: () => void; action: string; onAction: () => void; busy: boolean; disabled?: boolean; error: string | null; children: ReactNode;
 }) {
@@ -247,6 +256,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+/** Themed text field with a focus border; caller's onFocus/onBlur still run. */
 function Input(props: React.ComponentProps<typeof TextInput>) {
   const [focused, setFocused] = useState(false);
   return (
@@ -262,6 +272,7 @@ function Input(props: React.ComponentProps<typeof TextInput>) {
   );
 }
 
+/** Single-choice row of wrapping chips. */
 function Chips({ options, value, onChange }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

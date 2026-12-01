@@ -1,11 +1,11 @@
-# Axo Mobile (Android) — v1 spec
+# Axo Mobile (Android)
 
-A lightweight chat app, like the Claude app: a chat screen, and a drawer to pick which agent you're talking to.
-That's all v1 is. You read agents' progress in the chat (watches wake them; their reports land there) and
-send them messages and tasks.
+A focused chat client for the fleet: a chat screen, and a drawer to pick which agent you're talking to. You read
+agents' progress in the chat (watches wake them; their reports land there) and send them messages and tasks, from
+anywhere, with the laptop closed.
 
-**In v1:** drawer (server → team → agent, status dots), agent chat (live), send a message (with attachments), Stop a working agent, create or delete a team or an agent.
-**Not in v1:** push notifications, files/editor, terminal, server setup, iOS.
+**Included:** drawer (server → team → agent, status dots), live agent chat, messages with attachments, Stop a working agent, create or delete a team or an agent.
+**Not included:** push notifications, files/editor, terminal, server setup, iOS.
 
 ## How the phone reaches agents
 
@@ -49,7 +49,7 @@ Desktop: **Pair phone** (Settings / ⌘K). For every connected node with the Tai
 creates a device token and shows one QR code containing:
 
 ```json
-{ "v": 1, "nodes": [ { "id": "axom-spark", "name": "Axom Spark", "url": "http://100.101.102.103:31500", "token": "…" } ] }
+{ "v": 1, "nodes": [ { "id": "gpu-1", "name": "GPU server", "url": "http://100.101.102.103:31500", "token": "…" } ] }
 ```
 
 The phone scans it and stores the node list in Android Keystore-backed secure storage (`expo-secure-store`).
@@ -69,13 +69,3 @@ Re-pairing replaces the list. "Paired phones" on the desktop lists devices per n
   reset, reload state and feed). Older history pages in from `/agents/:id/feed`. Composer: multiline, send; while
   the agent is working, a Stop button; messages sent while it works are queued by the node (shown as queued).
 - **Resilience:** phone sleep, network switches and node restarts all just reconnect; nothing to resend by hand.
-
-## Build order
-
-1. **Node (Axo-Manager):** Tailscale listener, device tokens + route allowlist, protocol types. Tests.
-2. **Desktop (Axo-UI):** Pair phone QR + paired-devices list with revoke.
-3. **App (Axo-Mobile):** can start immediately against the routes above using a token from
-   `POST /api/devices` (curl with the node token) until pairing lands.
-
-Done when: on the Android phone, off Wi-Fi, you open the drawer, pick an agent on the Spark, send it a task, and
-watch its reply stream in, with the laptop closed.

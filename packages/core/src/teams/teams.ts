@@ -184,7 +184,7 @@ export class Teams {
 
   /**
    * Create an agent, optionally in its own worktree `.axo/worktrees/<team>--<agent>` on branch
-   * `axo/<team>--<agent>` off the team branch (SPEC §6: a risky task in parallel). The task is
+   * `axo/<team>--<agent>` off the team branch (docs/ARCHITECTURE.md §5: a risky task in parallel). The task is
    * delivered only once the agent sits in its final workdir.
    */
   createAgent(req: CreateAgentReq): Agent {

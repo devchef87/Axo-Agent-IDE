@@ -1,6 +1,6 @@
 # Axo
 
-Agent OS for teams of Claude Code agents across a local machine and remote servers. The design source of truth is `SPEC.md`; read the section for your area before changing it.
+Agent OS for teams of Claude Code agents across a local machine and remote servers. The design reference is `docs/ARCHITECTURE.md`; read the section for your area before changing it.
 
 ## Layout
 
@@ -9,7 +9,7 @@ packages/protocol   wire types shared by everything (types only; always `import 
 packages/core       axo-node: agent runtime, store (node:sqlite), REST + WS API. Runs locally and on servers.
 packages/ui         React 19 + Vite + Tailwind 4 + Zustand renderer
 packages/app        Electron shell: starts/attaches the detached local node, window, IPC
-packages/cli        `axo` CLI for agents (phase 2)
+packages/cli        `axo` CLI for agents (ask, tell, watch, who, status, rotate)
 ```
 
 ## Commands

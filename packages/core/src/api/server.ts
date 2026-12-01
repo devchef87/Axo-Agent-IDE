@@ -11,7 +11,6 @@ import { verifyAgentToken } from '../util/agent-token.ts';
 import type { Terminals } from '../terminal/terminals.ts';
 import type { Devices } from '../devices/devices.ts';
 
-/** Who is calling: the node token (app/user, full access) or one agent's token (agentId set). */
 /** Who is calling: the node token (app/user, full access), one agent's token (agentId), or a paired phone (deviceId). */
 export interface Caller { agentId: string | null; deviceId?: string | null }
 

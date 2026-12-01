@@ -6,17 +6,30 @@ import type { FileEntry, FileTree as TreeRes, GitFileStatus, GitStatusRes, Uploa
 import { basename, dirname, targetKey, type EditorTarget } from '../../lib/editor-model.ts';
 import { downloadEntry, fileQuery, useEditor } from '../../stores/editor.ts';
 import { useAxo } from '../../stores/store.ts';
-import { cn, ContextMenu, IconButton, useDismiss } from '../ui.tsx';
+import { cn, ContextMenu, IconButton } from '../ui.tsx';
+
+/*
+ * File tree for the Editor's current target. Folders load lazily from the node's
+ * /files/tree route and are reloaded when the editor store's `rev` bumps; git status decorates
+ * rows and drives the "Changes" list. Also handles create, rename, delete, upload (picker or
+ * drag-and-drop onto a folder) and download via a context menu.
+ */
 
 const STATUS_CLS: Record<GitFileStatus, string> = {
   // Changed files read brighter; only deletions and conflicts get colour.
   M: 'text-primary', A: 'text-primary', '?': 'text-primary', D: 'text-danger', R: 'text-primary', U: 'text-danger',
 };
+// Untracked ('?') is displayed as "U" in the badge, matching common editor convention.
 const STATUS_LABEL: Record<GitFileStatus, string> = { M: 'modified', A: 'added', '?': 'untracked', D: 'deleted', R: 'renamed', U: 'conflict' };
 
+/** An inline name input in progress: creating a file/folder under `parent`, or renaming `path`. */
 type Pending = { kind: 'file' | 'dir'; parent: string } | { kind: 'rename'; path: string };
 interface Menu { x: number; y: number; entry: FileEntry | null } // null = root
 
+/**
+ * Tree for one target. Expanded folders persist per target in localStorage; `label` (project,
+ * team, worktree) is shown as the header tooltip. Remounted (keyed) when the target changes.
+ */
 export function FileTree({ target, label }: { target: EditorTarget; label: string }) {
   const client = useAxo((s) => s.client);
   const rev = useEditor((s) => s.rev);
@@ -62,6 +75,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
 
   useEffect(() => { localStorage.setItem(storeKey, JSON.stringify([...expanded])); }, [expanded, storeKey]);
 
+  // Index git status by path; every ancestor of a changed file is marked so collapsed folders show a dot.
   const status = useMemo(() => {
     const files = new Map<string, GitFileStatus>();
     const dirs = new Set<string>();
@@ -89,6 +103,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
     try { await fn(); bump(); } catch (e: any) { setError(e.message); }
   };
 
+  /** Applies the pending create/rename with the typed name; an empty name cancels. */
   const commit = async (name: string) => {
     const p = pending;
     setPending(null);
@@ -115,6 +130,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
     });
   };
 
+  // Files are sent as base64 in JSON (the data-URL prefix is stripped).
   const upload = async (dir: string, files: FileList) => {
     const list = await Promise.all([...files].map((f) => new Promise<{ name: string; content: string }>((resolve, reject) => {
       const r = new FileReader();
@@ -129,6 +145,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
     });
   };
 
+  // Drop handlers are per folder ('' = root); stopPropagation keeps the nearest folder as the target.
   const onDrop = (dir: string) => (e: DragEvent) => {
     if (!e.dataTransfer.files.length) return;
     e.preventDefault();
@@ -150,6 +167,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
     setMenu({ x: e.clientX, y: e.clientY, entry });
   };
 
+  /** Renders a folder's loaded children recursively, with any inline create/rename input in place. */
   const renderDir = (path: string, depth: number): React.ReactNode => {
     const list = children[path];
     const creating = pending && pending.kind !== 'rename' && pending.parent === path ? pending : null;
@@ -222,6 +240,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
           changes.length === 0 ? <p className="px-3 py-4 text-center text-2xs text-faint">No changes against HEAD.</p> : changes.map((c) => (
             <button
               key={c.path}
+              // New and untracked files have nothing to diff against, so they open as files.
               onClick={() => open({ kind: c.status === 'D' ? 'diff' : c.status === '?' || c.status === 'A' ? 'file' : 'diff', path: c.path.replace(/\/$/, '') })}
               className="flex h-6 w-full items-center gap-2 px-3 text-left text-xs text-secondary hover:bg-hover cursor-pointer"
               title={`${c.path} — ${STATUS_LABEL[c.status]}`}
@@ -256,6 +275,7 @@ export function FileTree({ target, label }: { target: EditorTarget; label: strin
   );
 }
 
+/** Files / Changes toggle. */
 function ModeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button role="tab" aria-selected={active} onClick={onClick}
@@ -265,6 +285,7 @@ function ModeButton({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
+/** One tree row; `status` is the file's git status, or 'dot' for a folder that contains changes. */
 function Row({ entry, depth, open, active, status, drop, ...handlers }: {
   entry: FileEntry; depth: number; open: boolean; active: boolean; status: GitFileStatus | 'dot' | null; drop: boolean;
   onClick(): void; onContextMenu(e: MouseEvent): void;
@@ -298,6 +319,11 @@ function Row({ entry, depth, open, active, status, drop, ...handlers }: {
   );
 }
 
+/**
+ * Inline name editor for create and rename. Enter commits, Esc cancels, blur commits unless the
+ * name is unchanged. When renaming a file the extension is left unselected. `done` guards against
+ * the blur that follows Enter/Esc committing twice.
+ */
 function NameInput({ depth, dir, initial, onDone }: { depth: number; dir: boolean; initial: string; onDone(name: string): void }) {
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);

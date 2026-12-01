@@ -49,7 +49,7 @@ const MIGRATIONS: string[] = [
   CREATE INDEX usage_agent_ts ON usage(agent_id, ts);
   CREATE INDEX usage_ts ON usage(ts);
   `,
-  /* v2 (core2): watches + InnerChat threads. Queried from watches/ and innerchat/. */ `
+  /* v2: watches + InnerChat threads. Queried from watches/ and innerchat/. */ `
   CREATE TABLE watches (
     id TEXT PRIMARY KEY, agent_id TEXT, team_id TEXT, label TEXT NOT NULL, mode TEXT NOT NULL,
     command TEXT NOT NULL DEFAULT '', until_cmd TEXT NOT NULL DEFAULT '', cwd TEXT NOT NULL,
@@ -70,7 +70,7 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX ic_turns_thread ON ic_turns(thread_id, ts);
   `,
-  /* v3 (core2): cross-server InnerChat outbox. The app relays pending envelopes (innerchat/). */ `
+  /* v3: cross-server InnerChat outbox. The app relays pending envelopes (innerchat/). */ `
   CREATE TABLE ic_outbox (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, from_agent_id TEXT NOT NULL, from_name TEXT NOT NULL, from_role TEXT NOT NULL,
     to_server TEXT NOT NULL, to_agent TEXT, reply_to TEXT, text TEXT NOT NULL, error TEXT,
@@ -78,13 +78,13 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX ic_outbox_status ON ic_outbox(status, created_at);
   `,
-  /* v4 (core2): relayed envelopes already received, so a retried relay-in is a no-op. */ `
+  /* v4: relayed envelopes already received, so a retried relay-in is a no-op. */ `
   CREATE TABLE ic_inbox (
     from_server TEXT NOT NULL, envelope_id TEXT NOT NULL, received_at INTEGER NOT NULL,
     PRIMARY KEY (from_server, envelope_id)
   );
   `,
-  /* v5 (core2): cron watches — a schedule that sends an agent a message, repeatedly. */ `
+  /* v5: cron watches — a schedule that sends an agent a message, repeatedly. */ `
   ALTER TABLE watches ADD COLUMN schedule TEXT;
   ALTER TABLE watches ADD COLUMN message TEXT NOT NULL DEFAULT '';
   ALTER TABLE watches ADD COLUMN next_run_at INTEGER;
@@ -241,7 +241,6 @@ export class Store {
     const r = this.db.prepare('SELECT data FROM feed WHERE agent_id = ? AND id = ?').get(agentId, id) as Row | undefined;
     return r ? JSON.parse(r.data) : null;
   }
-  /** Newest-last page of feed items older than `before` (ts). */
   /** Latest text/user item, trimmed for list previews. */
   feedPreview(agentId: string): { text: string; ts: number; author: string | null } | null {
     const r = this.db.prepare(`SELECT data FROM feed WHERE agent_id = ? AND kind IN ('text','user') ORDER BY ts DESC, id DESC LIMIT 1`).get(agentId) as Row | undefined;
@@ -251,6 +250,7 @@ export class Store {
     return { text: text.length > 120 ? `${text.slice(0, 119)}…` : text, ts: it.ts, author: it.author ?? null };
   }
 
+  /** Newest-last page of feed items older than `before` (ts). */
   feedPage(agentId: string, before: number | null, limit: number): { items: FeedItem[]; hasMore: boolean } {
     const rows = (before
       ? this.db.prepare('SELECT data FROM feed WHERE agent_id = ? AND ts < ? ORDER BY ts DESC, id DESC LIMIT ?').all(agentId, before, limit + 1)

@@ -1,10 +1,12 @@
 // Pure translation of Claude Code stream-json events into Axo actions.
-// No I/O here — the runtime applies the actions.
+// No I/O here — the runtime applies the actions. AgentRuntime feeds every stdout
+// line of a claude process through parseLine() with that process's ParseContext.
 
 import type { FeedItem } from '@axo/protocol';
 import { relative, isAbsolute } from 'node:path';
 import { realpathSync } from 'node:fs';
 
+/** Token and cost totals from a `result` event (whole turn, including subagents). */
 export interface TurnUsage {
   input: number;
   output: number;
@@ -13,6 +15,7 @@ export interface TurnUsage {
   costUsd: number;
 }
 
+/** What a stream-json line means for Axo. Unmapped event types come through as `unknown`. */
 export type Action =
   | { type: 'session'; sessionId: string; model: string | null }
   | { type: 'feed'; item: FeedItem }
@@ -48,6 +51,12 @@ export class ParseContext {
 const MAX_INPUT_STR = 20_000;
 const MAX_RESULT = 8_000;
 
+/**
+ * Parses one stream-json line into zero or more actions. Malformed lines yield
+ * nothing rather than throwing, so a garbled line never kills the process reader.
+ * Feed item ids are derived from the message id and block index, so the partial
+ * stream (`stream_event`) and the final `assistant` message land on the same item.
+ */
 export function parseLine(line: string, ctx: ParseContext, now = Date.now()): Action[] {
   let e: any;
   try { e = JSON.parse(line); } catch { return []; }
@@ -99,6 +108,7 @@ export function parseLine(line: string, ctx: ParseContext, now = Date.now()): Ac
         }
       }
       const u = msg.usage;
+      // Subagent (Task) messages carry parent_tool_use_id and their own context; skip them.
       if (u && !e.parent_tool_use_id) {
         const tokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
         if (tokens > 0) out.push({ type: 'context', tokens });
@@ -153,6 +163,7 @@ export function parseLine(line: string, ctx: ParseContext, now = Date.now()): Ac
 
 // ── helpers ─────────────────────────────────────────────────
 
+/** One-line label for a tool call in the feed; file paths are shown relative to the agent's cwd. */
 export function summarizeTool(name: string, input: Record<string, any>, cwd: string | string[]): string {
   const p = (v: unknown) => (typeof v === 'string' ? relPath(v, cwd) : '');
   switch (name) {
@@ -195,6 +206,7 @@ export interface ResultImage { mediaType: string; data: string }
 const MAX_IMAGES_PER_RESULT = 4;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
+/** Base64 images in a tool_result's content blocks, capped at MAX_IMAGES_PER_RESULT. */
 export function resultImages(c: unknown): ResultImage[] {
   if (!Array.isArray(c)) return [];
   const out: ResultImage[] = [];
@@ -227,9 +239,11 @@ function clampInput(input: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+// Model ids with a `[1m]` suffix run with the 1M-token context window; everything else is 200K.
 const CONTEXT_WINDOWS: [RegExp, number][] = [
   [/\[1m\]/i, 1_000_000],
 ];
+/** Context window size used for the context-usage meter and rotation thresholds. */
 export function contextWindowFor(model: string): number {
   for (const [re, n] of CONTEXT_WINDOWS) if (re.test(model)) return n;
   return 200_000;

@@ -11,9 +11,17 @@ import { DiffView } from './diff-view.tsx';
 import { FileTree } from './file-tree.tsx';
 import { Centered, MediaViewer } from './media-viewer.tsx';
 
+/*
+ * The Editor view: file tree, tab bar, and the active tab (text editor, diff or media viewer)
+ * for one target (a project's main checkout, a team worktree or an agent's own worktree on any
+ * node). Tabs and buffers live in the `useEditor` store; file I/O goes through the node's
+ * /projects/:id/files/* routes. Also keeps open buffers in sync with edits agents make on disk.
+ */
+
 const POLL_MS = 4000;        // fallback only, when the node can't watch
 const LEASE_RENEW_MS = 60_000; // node lease lasts 5 minutes
 
+/** Top-level Editor view; loaded lazily by App on first use. */
 export function EditorView() {
   const target = useEditor((s) => s.target);
   const setTarget = useEditor((s) => s.setTarget);
@@ -31,6 +39,8 @@ export function EditorView() {
 
   // Only talk to the node once it's reachable.
   useEditorSync(status === 'ok' ? target : null);
+  // Before the early returns below: hooks must run in the same order on every render.
+  const tree = usePanelWidth('filetree', 256, 160, 560);
 
   if (target && status === 'waiting') {
     const name = nodes[target.nodeKey]?.name ?? target.nodeKey;
@@ -49,7 +59,6 @@ export function EditorView() {
   const project = node?.projects.find((p) => p.id === target.projectId);
   const team = target.team ? node?.teams.find((t) => t.id === target.team) : undefined;
   const ownAgent = target.agent ? node?.agents.find((a) => a.id === target.agent) : undefined;
-  const tree = usePanelWidth('filetree', 256, 160, 560);
   const label = [project?.name, team?.name, ownAgent ? `${ownAgent.name}'s worktree` : null].filter(Boolean).join(' · ') || 'Files';
 
   return (
@@ -68,7 +77,10 @@ export function EditorView() {
   );
 }
 
-/** Project (and worktree) picker shown in the view bar while the editor is active. */
+/**
+ * Target picker: every project on every node, plus each active team worktree and each agent
+ * that has its own worktree. Shown above the file tree and in the "not connected" state.
+ */
 export function EditorTargetPicker() {
   const target = useEditor((s) => s.target);
   const setTarget = useEditor((s) => s.setTarget);
@@ -160,6 +172,7 @@ function useEditorSync(target: EditorTarget | null) {
   }, [target, view, refresh, client]);
 }
 
+/** Open tabs. Middle-click or × closes (confirming if dirty); arrow keys move between tabs. */
 function TabBar() {
   const tabs = useEditor((s) => s.tabs);
   const active = useEditor((s) => s.active);
@@ -175,6 +188,7 @@ function TabBar() {
     close(i);
   };
 
+  // Keep the active tab scrolled into view when it changes (e.g. opened from the tree or ⌘P).
   useEffect(() => { ref.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [active]);
 
   return (
@@ -225,6 +239,7 @@ function TabBar() {
   );
 }
 
+/** Picks the renderer for the active tab: diff, media (by extension) or the text editor. */
 function ActiveTab({ target }: { target: EditorTarget }) {
   const tab = useEditor((s) => s.tabs[s.active] ?? null);
   const setQuickOpen = useEditor((s) => s.setQuickOpen);
@@ -244,6 +259,11 @@ function ActiveTab({ target }: { target: EditorTarget }) {
   return <TextTab key={tabKey(tab)} target={target} tab={tab} />;
 }
 
+/**
+ * Text editor tab. Loads the file into a store buffer on first open (buffers survive tab
+ * switches), saves with an mtime precondition, and surfaces disk conflicts instead of
+ * overwriting an agent's concurrent edit.
+ */
 function TextTab({ target, tab }: { target: EditorTarget; tab: EditorTab }) {
   const buffer = useEditor((s) => s.buffers[tab.path]);
   const { loaded, edit, saved, open } = useEditor.getState();
@@ -254,6 +274,7 @@ function TextTab({ target, tab }: { target: EditorTarget; tab: EditorTab }) {
   const api = tryClient(target.nodeKey)!; // EditorView only renders tabs for a connected target
   const base = `/projects/${target.projectId}/files`;
 
+  // Only fetch if there is no buffer yet; an existing buffer may hold unsaved edits.
   useEffect(() => {
     if (useEditor.getState().buffers[tab.path]) return;
     let live = true;
@@ -272,6 +293,7 @@ function TextTab({ target, tab }: { target: EditorTarget; tab: EditorTab }) {
     setError(null);
     const content = b.content;
     try {
+      // baseMtime makes the node reject the write if the file changed since we loaded it; force omits it.
       const r = await api.post<WriteFileRes>(`${base}/write${fileQuery(target)}`, { path: tab.path, content, baseMtime: force ? undefined : b.mtime });
       saved(tab.path, content, r.mtime);
     } catch (e: any) {
@@ -289,6 +311,8 @@ function TextTab({ target, tab }: { target: EditorTarget; tab: EditorTab }) {
     } catch (e: any) { setError(e.message); }
   };
 
+  // Appends the selection as a fenced snippet to the focused agent's composer draft (the same
+  // localStorage key the Composer reads), then switches to Fleet so the user can finish the message.
   const sendSelection = () => {
     const s = useAxo.getState();
     const sel = focusedSel(s);
@@ -354,6 +378,10 @@ function TextTab({ target, tab }: { target: EditorTarget; tab: EditorTab }) {
   );
 }
 
+/**
+ * ⌘P "Go to file" dialog. With an empty query it lists open file tabs; otherwise it runs a
+ * debounced (120ms) search on the node.
+ */
 function QuickOpen({ target }: { target: EditorTarget }) {
   const open = useEditor((s) => s.quickOpen);
   const setOpen = useEditor((s) => s.setQuickOpen);
