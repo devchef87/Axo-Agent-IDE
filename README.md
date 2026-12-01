@@ -4,7 +4,7 @@
 
 It is the platform Motovizion's products are built and operated on. One engineer directs the agents; Axo keeps them coordinated, keeps their context fresh, and keeps the reasoning behind each system written down as the work happens.
 
-> Proprietary. © Motovizion Inc. All rights reserved. See [LICENSE](LICENSE).
+> Proprietary. © Motovizion Inc. All rights reserved. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
@@ -96,6 +96,7 @@ docs/
   ARCHITECTURE.md   design and behaviour of each subsystem
   MOBILE.md         mobile pairing, device tokens and network model
 scripts/merge.sh    merge a team branch into main only if tests and build pass
+scripts/third-party-notices.mjs   regenerate THIRD_PARTY_NOTICES.md from the lockfiles
 CLAUDE.md           standing instructions every agent working on Axo itself is given
 ```
 

@@ -1,5 +1,6 @@
 {
   "name": "@axo/app",
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "private": true,
   "description": "Axo \u2014 agent OS for Claude Code teams",
