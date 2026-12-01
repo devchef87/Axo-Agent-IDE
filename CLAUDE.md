@@ -32,7 +32,7 @@ npm run node          run the node from source on :31500
 - **Bounded data.** Anything that grows (feed, usage, logs) needs a retention rule.
 - **No native modules** in core (it is deployed as one file to servers). Use `node:sqlite`, `node:crypto`, etc.
 - **Tests:** runtime behaviour is tested against `packages/core/test/fixtures/fake-claude.mjs`. Extend the fake (keywords in the message drive its behaviour) rather than calling the real CLI in tests.
-- Ports: local node **31500** (Groove uses 31415; both can run side by side). Home: `~/.axo/`.
+- Port: local node **31500**. Home: `~/.axo/`.
 - The UI must never assume a single node: everything is keyed by `nodeKey`.
 
 ## Verified Claude Code behaviour (CLI 2.1.280)

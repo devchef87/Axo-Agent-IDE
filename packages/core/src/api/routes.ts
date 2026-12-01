@@ -50,7 +50,7 @@ export function buildRouter(node: Node): Router {
   r.put('/settings/tailscale', ({ body }) => node.tailscale.set(!!(body as { enabled?: boolean })?.enabled));
 
   // ── agents ──
-  r.post('/agents', ({ body }) => node.teams.createAgent(body as CreateAgentReq)); // [core2] archived check + ownWorktree
+  r.post('/agents', ({ body }) => node.teams.createAgent(body as CreateAgentReq)); // archived check + ownWorktree
   r.patch('/agents/:id', ({ params, body }) => runtime.update(params.id, body as UpdateAgentReq));
   r.delete('/agents/:id', ({ params }) => runtime.remove(params.id));
   r.post('/agents/:id/message', ({ params, body, caller }) => {
@@ -69,7 +69,7 @@ export function buildRouter(node: Node): Router {
 
   // ── journalist + rotation ──
   r.post('/agents/:id/refresh', ({ params, body }) => {
-    // Node token, or an agent's own token (`axo rotate`; the server only lets an agent target itself). [core2]
+    // Node token, or an agent's own token (`axo rotate`; the server only lets an agent target itself).
     const b = (body ?? {}) as RefreshReq;
     runtime.get(params.id);
     if (rotator.isRotating(params.id)) throw new HttpError(409, 'a refresh is already in progress');
@@ -119,7 +119,7 @@ export function buildRouter(node: Node): Router {
     });
   });
 
-  // ── fs (minimal: directory picker for remote nodes; full file API arrives in phase 4) ──
+  // ── fs: directory picker for remote nodes (the full file API is in files/routes.ts) ──
   r.get('/fs/list', async ({ query }): Promise<{ path: string; parent: string | null; entries: FsEntry[] }> => {
     const path = resolve(expandHome(query.get('path') || homedir()));
     let names;
@@ -131,6 +131,6 @@ export function buildRouter(node: Node): Router {
     return { path, parent: path === '/' ? null : dirname(path), entries };
   });
 
-  addCoordinationRoutes(r, node); // [core2] teams, knock, innerchat, watches, me
+  addCoordinationRoutes(r, node); // teams, knock, innerchat, watches, me
   return r;
 }

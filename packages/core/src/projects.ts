@@ -46,7 +46,7 @@ export class Projects {
     return project;
   }
 
-  /** Phase 1: every project has a shared/direct "main" team. Worktree teams arrive in phase 2. */
+  /** Every project starts with a shared, direct "main" team; worktree teams are added on top. */
   defaultTeam(project: Project): Team {
     const found = this.store.listTeams().find((t) => t.projectId === project.id && !t.archivedAt);
     if (found) return found;

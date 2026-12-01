@@ -1,4 +1,4 @@
-// electron-builder config for Axo (modelled on Groove's packages/desktop).
+// electron-builder config for the Axo desktop app (macOS dmg/zip, signed and notarized).
 // Everything the app runs is pre-bundled (main.cjs, preload.cjs, axo-node.mjs, ui/), so
 // no node_modules ship and no symlink stripping is needed before codesign.
 //

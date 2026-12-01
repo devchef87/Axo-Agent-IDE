@@ -166,13 +166,15 @@ describe('agent runtime', () => {
   });
 
   it('passes identity env and strips inherited agent env', async () => {
-    process.env.GROOVE_AGENT_ID = 'leak';
+    process.env.CLAUDE_CODE_ENTRYPOINT = 'leak';
     t = await makeNode();
     const p = t.node.projects.create(t.project);
     const a = t.node.runtime.create({ projectId: p.id, task: 'x' });
     await t.waitFor(() => t.node.runtime.get(a.id).status === 'idle');
-    assert.equal(t.spawns().filter((s) => s.args.includes('--input-format'))[0].env.AXO_AGENT_ID, a.id);
-    delete process.env.GROOVE_AGENT_ID;
+    const env = t.spawns().filter((s) => s.args.includes('--input-format'))[0].env;
+    assert.equal(env.AXO_AGENT_ID, a.id);
+    assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined);
+    delete process.env.CLAUDE_CODE_ENTRYPOINT;
   });
 
   it('rejects duplicate names and auto-names by role', async () => {

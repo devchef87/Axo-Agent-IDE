@@ -237,7 +237,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex="-1
 }
 
 /* Markdown (assistant prose) */
-/* Replies follow Groove: one size and one colour throughout. Headings and bold differ only by weight
+/* Replies use one size and one colour throughout. Headings and bold differ only by weight
    (headings also get a small accent bar), list markers are quiet, and blocks sit ~8px apart.
    Text blocks hold a ~80-character measure; code blocks and tables may use the full width. */
 .md { line-height: 1.625; color: var(--text-body); word-wrap: break-word; }

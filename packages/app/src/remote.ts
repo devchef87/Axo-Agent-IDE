@@ -56,7 +56,6 @@ command -v loginctl >/dev/null 2>&1 && kv linger "$(loginctl show-user "$(id -un
 [ -f "$HOME/.axo/node.pid" ] && kv axo_pidfile 1
 if [ -n "$NODE" ]; then
   probe() { "$NODE" -e "fetch('http://127.0.0.1:$1$2',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit($3),()=>process.exit(1))" 2>/dev/null; }
-  probe 31415 / 0 && kv groove 1
   probe ${remotePort} / 0 && kv port_in_use 1
   probe ${remotePort} /api/health 'r.ok?0:1' && kv axo_running 1
 fi
@@ -133,8 +132,6 @@ export function evaluatePreflight(kv: Record<string, string>, remotePort: number
 
   if (kv.port_in_use && !kv.axo_running) add('port', `Port ${remotePort}`, 'fail', `Something other than Axo is listening on 127.0.0.1:${remotePort}`);
   else add('port', `Port ${remotePort}`, 'pass', kv.axo_running ? 'Axo node running' : 'free');
-
-  add('groove', 'Groove', 'pass', kv.groove ? 'Groove running on :31415 (Axo runs alongside it)' : 'not running');
 
   let deployedBuild: string | undefined;
   try { deployedBuild = kv.deployed ? JSON.parse(kv.deployed).build : undefined; } catch { /* ignore */ }

@@ -27,7 +27,7 @@ function clip(s: string | undefined, max: number): string {
   return t.length > max ? t.slice(0, max) + '\n…(truncated)' : t;
 }
 
-// [core2] The axo CLI is on your PATH. Kept short: `axo help` has the rest.
+// The axo CLI is on your PATH. Kept short: `axo help` has the rest.
 const TEAM_TOOLS = [
   '',
   '## Your team: the `axo` CLI (on your PATH)',
@@ -44,8 +44,9 @@ const TEAM_TOOLS = [
 ];
 
 /**
- * Introducer, phase-1 edition: identity + working rules. Phase 3 adds the
- * project map, team brief, decisions and the agent's live state doc.
+ * The introducer: the system prompt every agent is spawned with. Identity and working rules,
+ * then the journalist's project map, team brief and decisions, the agent's live state doc,
+ * and (after a rotation) the handoff. Each section is clipped to its BUDGET.
  */
 export function buildSystemPrompt(c: PromptContext): string {
   const { agent, project, team } = c;

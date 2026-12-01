@@ -6,7 +6,7 @@ import type { Node } from '../node.ts';
 import { HttpError } from '../util/http-error.ts';
 import { decide, toolPaths } from '../teams/scope.ts';
 
-/** Phase 2 routes: teams, knock, InnerChat, watches, and `GET /me` for the axo CLI. */
+/** Coordination routes: teams, knock, InnerChat, watches, and `GET /me` for the axo CLI. */
 export function addCoordinationRoutes(r: Router, node: Node): void {
   const { store, bus, runtime, teams, watches, innerchat } = node;
 

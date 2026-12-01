@@ -79,7 +79,7 @@ export type FeedItem =
       status: 'running' | 'ok' | 'error';
       result?: string;
       durationMs?: number;
-      images?: { id: string; mediaType: string }[]; // [ui] from the tool result; GET /agents/:id/images/:imageId
+      images?: { id: string; mediaType: string }[]; // from the tool result; GET /agents/:id/images/:imageId
     })
   | (FeedBase & { kind: 'system'; level: 'info' | 'warn' | 'error'; text: string })
   | (FeedBase & { kind: 'rotation'; generation: number; reason: string; note: string | null }) // context refresh divider
@@ -107,13 +107,13 @@ export type NodeEvent =
   | { type: 'agent:feed'; agentId: string; item: FeedItem } // upsert by item.id
   | { type: 'agent:text-delta'; agentId: string; itemId: string; text: string; thinking?: true } // thinking: a streaming reasoning block
   | { type: 'rate-limit'; info: Record<string, unknown> }
-  // ── journalist + rotation (Phase 3) ──
+  // ── journalist + rotation ──────────────────────────────────
   | { type: 'journalist:updated'; projectId: string; agentId: string | null; doc: 'state' | 'map' | 'decisions' }
   | { type: 'rotation:started'; agentId: string; reason: string }
   | { type: 'rotation:completed'; agentId: string; generation: number }
   | { type: 'rotation:aborted'; agentId: string; reason: string; auto?: boolean }
-  | { type: 'files:changed'; projectId: string; root: string; paths: string[] } // files (Phase 4)
-  | CoordinationEvent; // phase 2, defined below
+  | { type: 'files:changed'; projectId: string; root: string; paths: string[] } // file watcher
+  | CoordinationEvent; // defined below
 
 export type EventEnvelope = NodeEvent & { seq: number; ts: number; nodeId: string };
 
@@ -141,7 +141,7 @@ export interface CreateAgentReq {
   effort?: string;
   instructions?: string;
   task?: string;            // first message, sent immediately
-  ownWorktree?: boolean;    // [core2] own worktree + branch off the team branch (SPEC §6 per-agent worktree)
+  ownWorktree?: boolean;    // own worktree + branch off the team branch (SPEC §6 per-agent worktree)
 }
 export interface UpdateAgentReq { name?: string; model?: string; effort?: string | null; instructions?: string; scopeGlobs?: string[] }
 export interface MessageReq { text: string; author?: string }
@@ -149,7 +149,7 @@ export interface FeedPage { items: FeedItem[]; hasMore: boolean }
 export interface EventsPage { events: EventEnvelope[]; reset: boolean; seq: number; epoch: number }
 export interface FsEntry { name: string; path: string; dir: boolean }
 
-// ── journalist + rotation (Phase 3) ─────────────────────────
+// ── journalist + rotation ──────────────────────────────────
 
 /** POST /agents/:id/refresh — fresh context, same agent/identity/chat. */
 export interface RefreshReq { note?: string; mode?: 'interview' | 'journalist'; reason?: 'requested' } // reason: set when an agent asks via `axo rotate`
@@ -160,7 +160,7 @@ export interface StateDoc { text: string; updatedAt: number }
 /** GET /projects/:id/context */
 export interface ProjectContext { map: string; decisions: string }
 
-// ── Phase 2: teams, knock, InnerChat, watches, CLI (core2) ──
+// ── teams, knock, InnerChat, watches, CLI ──────────────────
 // Event types for this area are in `CoordinationEvent` (included in `NodeEvent`).
 
 export interface CreateTeamReq {
@@ -365,7 +365,7 @@ export interface ServersSnapshot {
   servers: ServerView[];
 }
 
-// ── files (Phase 4) ─────────────────────────────────────────
+// ── files ──────────────────────────────────────────────────
 // All routes live under /projects/:id/files/*. Paths are relative to the file root
 // and confined to it (no absolute paths, no `..`, symlinks may not escape).
 // The root is the project folder, a team's worktree with `?team=<teamId>`, or an agent's

@@ -14,7 +14,7 @@ import { ulid } from '../util/ulid.ts';
 import { HttpError } from '../util/http-error.ts';
 import { ImageStore } from './images.ts';
 
-interface Queued { text: string; author: string; id?: string } // [core2] id = feed item id, reported as TurnEndEvent.messageIds
+interface Queued { text: string; author: string; id?: string } // id = feed item id, reported as TurnEndEvent.messageIds
 
 interface Live {
   proc: ClaudeProcess;
@@ -52,14 +52,14 @@ export interface TurnEndEvent {
   /** Fresh tokens (input + output + cache creation) used by this turn. */
   freshTokens: number;
   startedAt: number;
-  /** [core2] Message ids (returned by deliver()) consumed by this turn. InnerChat matches replies with these. */
+  /** Message ids (returned by deliver()) consumed by this turn. InnerChat matches replies with these. */
   messageIds?: string[];
 }
 
-// [core2] Also emitted on the runtime: 'deliver' (DeliverEvent) and 'gone' (GoneEvent).
+// Also emitted on the runtime: 'deliver' (DeliverEvent) and 'gone' (GoneEvent).
 export interface DeliverEvent { agentId: string; author: string; messageId: string }
 export interface GoneEvent { agentId: string; reason: 'stop' | 'delete' | 'error' }
-/** [core2] Last-moment additions to every claude spawn spec (knock --settings, PATH, per-agent token). */
+/** Last-moment additions to every claude spawn spec (knock --settings, PATH, per-agent token). */
 export type SpecHook = (agent: Agent, spec: SpawnSpec) => void;
 
 export type ContextProvider = (agent: Agent) => PromptExtras;
@@ -77,7 +77,7 @@ function checkEffort(e: string | null | undefined): void {
 }
 // ELECTRON_RUN_AS_NODE: the local node runs on Electron's binary; never leak that into agents
 // (any Electron app an agent launched would silently run as plain node).
-const STRIP_ENV = /^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT|CLAUDE_AGENT_SDK_VERSION|GROOVE_.*|AXO_.*|ELECTRON_RUN_AS_NODE)$/;
+const STRIP_ENV = /^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT|CLAUDE_AGENT_SDK_VERSION|AXO_.*|ELECTRON_RUN_AS_NODE)$/;
 
 /** Clean environment for any claude child process (no inherited agent identity, subscription auth by default). */
 export function claudeEnv(cfg: { authMode: 'subscription' | 'api' }): NodeJS.ProcessEnv {
@@ -105,9 +105,9 @@ export class AgentRuntime extends EventEmitter {
   private readonly projects: Projects;
   /** Images from tool results, stored as files (not in the feed). */
   readonly images: ImageStore;
-  /** [core2] See SpecHook. Set by the node. */
+  /** See SpecHook. Set by the node. */
   specHook: SpecHook | null = null;
-  private shuttingDown = false; // [core2] no new processes once shutdown() starts
+  private shuttingDown = false; // no new processes once shutdown() starts
 
   constructor(store: Store, bus: EventBus, cfg: NodeConfig, projects: Projects, opts: RuntimeOptions = {}) {
     super();
@@ -141,7 +141,7 @@ export class AgentRuntime extends EventEmitter {
   }
 
   async shutdown(): Promise<void> {
-    this.shuttingDown = true; // [core2]
+    this.shuttingDown = true;
     const waits: Promise<void>[] = [];
     for (const [id, l] of this.live) {
       l.ending = 'sleep';
@@ -211,7 +211,7 @@ export class AgentRuntime extends EventEmitter {
   }
 
   /**
-   * [core2] Point a not-yet-started agent at another directory (its own worktree). Only before the
+   * Point a not-yet-started agent at another directory (its own worktree). Only before the
    * first session: claude keys sessions by cwd, so moving later would break --resume.
    */
   setWorkdir(id: string, workdir: string): Agent {
@@ -256,7 +256,7 @@ export class AgentRuntime extends EventEmitter {
     this.store.deleteAgent(id);
     this.images.remove(id);
     this.bus.publish({ type: 'agent:removed', agentId: id });
-    this.emit('gone', { agentId: id, reason: 'delete' } satisfies GoneEvent); // [core2]
+    this.emit('gone', { agentId: id, reason: 'delete' } satisfies GoneEvent);
   }
 
   // ── messaging ─────────────────────────────────────────────
@@ -270,12 +270,12 @@ export class AgentRuntime extends EventEmitter {
       a.lastError = null;
       this.crashes.delete(id);
     }
-    const msgId = `u-${ulid()}`; // [core2] returned so callers can match the turn that consumed it
+    const msgId = `u-${ulid()}`; // returned so callers can match the turn that consumed it
     this.addFeed(a, { kind: 'user', id: msgId, ts: Date.now(), text, author });
     const q = this.queues.get(id) ?? [];
     q.push({ text, author, id: msgId });
     this.queues.set(id, q);
-    this.emit('deliver', { agentId: id, author, messageId: msgId } satisfies DeliverEvent); // [core2]
+    this.emit('deliver', { agentId: id, author, messageId: msgId } satisfies DeliverEvent);
     this.pump(id);
     return msgId;
   }
@@ -290,7 +290,7 @@ export class AgentRuntime extends EventEmitter {
       this.emitAgent(a);
       return;
     }
-    if (!l && this.shuttingDown) return; // [core2] queued messages wait for the next node start
+    if (!l && this.shuttingDown) return; // queued messages wait for the next node start
     const live = l ?? this.spawn(a);
     if (!live) return;
     const msgs = q.splice(0);
@@ -332,7 +332,7 @@ export class AgentRuntime extends EventEmitter {
     await this.endProcess(id, 'stop');
     const a = this.get(id);
     if (!this.live.has(id)) { a.status = 'stopped'; this.store.saveAgent(a); this.emitAgent(a); }
-    this.emit('gone', { agentId: id, reason: 'stop' } satisfies GoneEvent); // [core2]
+    this.emit('gone', { agentId: id, reason: 'stop' } satisfies GoneEvent);
   }
 
   // ── process management ───────────────────────────────────
@@ -370,7 +370,7 @@ export class AgentRuntime extends EventEmitter {
     env.AXO_NODE_URL = `http://${this.cfg.host}:${this.cfg.port}`;
     env.AXO_TOKEN = this.cfg.token;
     const spec: SpawnSpec = { bin: this.cfg.claudeBin, args, cwd: a.workdir, env };
-    this.specHook?.(a, spec); // [core2]
+    this.specHook?.(a, spec);
     return spec;
   }
 
@@ -591,7 +591,7 @@ export class AgentRuntime extends EventEmitter {
       agentId: a.id, sessionId: a.sessionId, text: live.turnText.join('\n\n'), lastText: live.turnText.at(-1) ?? '',
       isError: act.isError && !interrupted, interrupted, inputs: inputs.map(({ text, author }) => ({ text, author })),
       freshTokens: fresh, startedAt: live.turnStartedAt,
-      messageIds: inputs.flatMap((m) => (m.id ? [m.id] : [])), // [core2]
+      messageIds: inputs.flatMap((m) => (m.id ? [m.id] : [])),
     };
     try { this.emit('turn-end', ev); } catch (e) { console.error('[runtime] turn-end listener failed', e); }
     this.flushIdleWaiters(a.id);
@@ -685,7 +685,7 @@ export class AgentRuntime extends EventEmitter {
     this.addFeed(a, sys('error', message));
     this.store.saveAgent(a);
     this.emitAgent(a);
-    this.emit('gone', { agentId: a.id, reason: 'error' } satisfies GoneEvent); // [core2]
+    this.emit('gone', { agentId: a.id, reason: 'error' } satisfies GoneEvent);
   }
 
   private failRunningTools(a: Agent, live: Live, reason: string | null): void {

@@ -91,7 +91,7 @@ const LAYOUT_KEY = 'axo.layout';
 function loadLayout(): Layout {
   const raw = localStorage.getItem(LAYOUT_KEY);
   if (raw) return L.parseLayout(raw);
-  // Phase 1 stored a single selection.
+  // Older persisted state stored a single selection.
   const old = L.parseLayout(JSON.stringify({ panes: [JSON.parse(localStorage.getItem('axo.selected') ?? 'null')] }));
   localStorage.removeItem('axo.selected');
   return old;

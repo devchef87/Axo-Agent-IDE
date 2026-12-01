@@ -55,8 +55,8 @@ _, st = os.waitpid(pid, 0)
 sys.exit(os.WEXITSTATUS(st) if os.WIFEXITED(st) else 128 + os.WTERMSIG(st))
 `;
 
-/** Same internals agents never see (Electron's run-as-node, Axo/Groove/Claude Code session vars). */
-const STRIP_ENV = /^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT|CLAUDE_AGENT_SDK_VERSION|GROOVE_.*|AXO_.*|ELECTRON_RUN_AS_NODE)$/;
+/** Same internals agents never see (Electron's run-as-node, Axo/Claude Code session vars). */
+const STRIP_ENV = /^(CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SSE_PORT|CLAUDE_AGENT_SDK_VERSION|AXO_.*|ELECTRON_RUN_AS_NODE)$/;
 
 export const SCROLLBACK_BYTES = 256 * 1024;
 export const MAX_TERMINALS = 20;

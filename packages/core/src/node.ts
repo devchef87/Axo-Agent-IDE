@@ -52,7 +52,7 @@ export class Node {
     this.projects = new Projects(this.store, this.bus);
     this.runtime = new AgentRuntime(this.store, this.bus, this.cfg, this.projects, runtimeOpts);
 
-    // Phase 2 coordination: axo CLI + knock hook on every agent's PATH/settings, per-agent token.
+    // Coordination: axo CLI + knock hook on every agent's PATH/settings, per-agent token.
     this.bin = installBin(this.cfg.home);
     const settings = knockSettings(this.bin.knock);
     this.runtime.specHook = (a, spec) => {

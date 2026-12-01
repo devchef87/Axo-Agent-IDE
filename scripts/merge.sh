@@ -1,11 +1,10 @@
 #!/bin/sh
 # Merge a teammate's branch into main, verify, push.
-#   npm run merge                    # feat/ui-phase3 (the default)
-#   npm run merge -- feat/cron-goals # any other branch
+#   npm run merge -- feat/my-branch
 # Stops without pushing if the merge conflicts or tests/build fail, and puts main back as it was.
 set -e
 cd "$(dirname "$0")/.."
-BRANCH="${1:-feat/ui-phase3}"
+BRANCH="${1:?usage: npm run merge -- <branch>}"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "✗ You have uncommitted changes here. Commit or stash them first:"; git status --short --untracked-files=no; exit 1

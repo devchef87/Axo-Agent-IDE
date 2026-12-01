@@ -47,8 +47,8 @@ interface Timers { poll: NodeJS.Timeout | null; deadline: NodeJS.Timeout | null;
  *   and poll the sentinel again.
  * until: run a check command every interval; exit 0 fires the watch.
  *
- * Ported from Groove's watcher.js, persisted in SQLite. Two fixes: wake by agent ID (IDs are
- * permanent in Axo, so no name lookup), and team-level watches for worktree setup commands.
+ * Persisted in SQLite and re-armed on node restart. Watches wake their agent by ID (IDs are
+ * permanent, so no name lookup); team-level watches run worktree setup commands.
  */
 export class Watches {
   private readonly store: Store;

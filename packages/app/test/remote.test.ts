@@ -89,11 +89,11 @@ describe('preflight evaluation', () => {
     const kv = parseKv([
       'os=Linux', 'distro=Ubuntu 24.04 LTS', 'arch=x86_64', 'path=/usr/bin', 'node=/usr/bin/node', 'node_version=v22.6.0',
       'claude=/usr/bin/claude', 'claude_version=2.1.280 (Claude Code)', 'claude_auth="loggedIn": false ',
-      'git=', 'disk_kb=2097152', 'systemd=1', 'linger=no', 'groove=1', 'junk line',
+      'git=', 'disk_kb=2097152', 'systemd=1', 'linger=no', 'junk line',
     ].join('\n'));
     const r = evaluatePreflight(kv, 31500);
     const by = Object.fromEntries(r.checks.map((c) => [c.id, c.status]));
-    assert.deepEqual(by, { os: 'pass', node: 'warn', claude: 'pass', auth: 'fail', git: 'warn', python3: 'warn', disk: 'warn', service: 'warn', port: 'pass', groove: 'pass' });
+    assert.deepEqual(by, { os: 'pass', node: 'warn', claude: 'pass', auth: 'fail', git: 'warn', python3: 'warn', disk: 'warn', service: 'warn', port: 'pass' });
     assert.equal(r.ok, false);
     assert.deepEqual(r.nodeFlags, ['--experimental-sqlite']);
     assert.equal(r.systemd, true);

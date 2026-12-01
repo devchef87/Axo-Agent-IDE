@@ -34,9 +34,9 @@ describe('terminal tabs', () => {
   });
 
   it('labels folders by their last segment and home as ~', () => {
-    assert.equal(cwdLabel('/Users/rok'), '~');
-    assert.equal(cwdLabel('/home/axom/'), '~');
-    assert.equal(cwdLabel('/Users/rok/Desktop/Axo'), 'Axo');
+    assert.equal(cwdLabel('/Users/dev'), '~');
+    assert.equal(cwdLabel('/home/deploy/'), '~');
+    assert.equal(cwdLabel('/Users/dev/projects/Axo'), 'Axo');
     assert.equal(cwdLabel('/'), '/');
   });
 });

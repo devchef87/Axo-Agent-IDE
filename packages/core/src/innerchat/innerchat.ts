@@ -55,7 +55,7 @@ interface RemotePending {
 }
 
 /**
- * Agent-to-agent messaging. Ported from Groove's innerchat.js, minus federation, with:
+ * Agent-to-agent messaging (`axo ask` / `axo tell`), with:
  * - exact reply matching: the runtime reports which message ids a turn consumed, so an answer is
  *   the final text of the turn that read the question (no counting results to skip);
  * - threads persisted in SQLite; a thread closes after 30 min idle or when the user messages
