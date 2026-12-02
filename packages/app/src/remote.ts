@@ -41,7 +41,8 @@ NODE=$(command -v node 2>/dev/null)
 # (e.g. nvm default 20, plus 22 installed for Axo). Prefer PATH's node if new enough, else the newest that is.
 okv() { "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=5)?0:1)' 2>/dev/null; }
 if [ -z "$NODE" ] || ! okv "$NODE"; then
-  for n in $(ls -d "$HOME"/.nvm/versions/node/v*/bin/node "$HOME"/.volta/bin/node /usr/local/bin/node /usr/bin/node 2>/dev/null | sort -rV); do
+  # nvm installs newest first (sort -V compares versions within the shared prefix), then fixed locations.
+  for n in $(ls -d "$HOME"/.nvm/versions/node/v*/bin/node 2>/dev/null | sort -rV) "$HOME/.volta/bin/node" /usr/local/bin/node /usr/bin/node; do
     if [ -x "$n" ] && okv "$n"; then NODE="$n"; PATH="$(dirname "$n"):$PATH"; export PATH; break; fi
   done
 fi
