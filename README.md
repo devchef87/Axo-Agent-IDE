@@ -6,7 +6,9 @@ It is the platform Motovizion's products are built and operated on. One engineer
 
 ![Axo: agents across a laptop and four servers in one window](docs/images/axo-fleet.png)
 
-> Proprietary. © Motovizion Inc. All rights reserved. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+> Proprietary. © Motovizion Inc. All rights reserved. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); security and data handling in [SECURITY.md](SECURITY.md).
+>
+> History consolidated from Motovizion internal development repositories for review. Original history available on request.
 
 ---
 

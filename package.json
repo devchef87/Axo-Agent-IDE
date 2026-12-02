@@ -19,6 +19,11 @@
     "app": "npm run build && npm start -w @axo/app",
     "merge": "sh scripts/merge.sh"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "tar": "^8.0.5",
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.10"
+  },
   "devDependencies": {
     "typescript": "^5.9.0",
     "esbuild": "^0.25.0",

@@ -1,0 +1,39 @@
+# Typecheck, test and build on every push and pull request.
+# Tests use a fake `claude` binary and a fake `ssh`, so CI needs no credentials and spends no tokens.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22'   # node:sqlite and native type stripping
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck and test (core, ui, app)
+        run: npm test
+
+      - name: Build (ui, cli, node bundle, app)
+        run: npm run build
+
+      - name: Mobile typecheck and test
+        working-directory: packages/mobile
+        run: |
+          npm ci
+          npx tsc --noEmit -p .
+          npm test

@@ -257,7 +257,9 @@ describe('server lifecycle over (fake) ssh', () => {
     process.env.FAKE_SSH_FAIL = 'auth';
     const port = new URL(lastConns.find((c) => c.key === 'prod-1')!.baseUrl).port;
     execFileSync('pkill', ['-f', `127.0.0.1:${port}:127.0.0.1:${remotePort}`]);
-    await until(() => lost.length === 1, 10_000, 'server-lost');
+    // Noticing the dead tunnel goes through real process exits and retries, which slow down when the whole
+    // suite runs in parallel; lostAfterMs (400) is the only fixed delay. Same budget as the recovery below.
+    await until(() => lost.length === 1, 30_000, 'server-lost');
     assert.deepEqual(lost, ['Prod 1']);
     delete process.env.FAKE_SSH_FAIL;
     mgr.kickAll();
